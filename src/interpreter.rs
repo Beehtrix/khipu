@@ -1919,6 +1919,21 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn a_top_level_loop_calls_the_current_definition_of_a_function() {
+        let program = "fn step(n: number) -> number {\n    return n + 1\n}\nlet total = 0\nfor i in range(100) {\n    total = step(total)\n}\nstep = fn(n: number) -> number {\n    return n + 10\n}\nfor i in range(100) {\n    total = step(total)\n}\ntotal";
+        assert_eq!(number(program), 1100.0);
+        let deep = error(
+            "fn down(n: number) -> number {\n    return down(n + 1)\n}\nlet t = 0\nfor i in range(3) {\n    t = t + down(i)\n}",
+        );
+        assert_eq!(deep.line, 2);
+        assert!(
+            deep.message.starts_with("too much recursion"),
+            "{}",
+            deep.message
+        );
+    }
+
+    #[test]
     fn a_budget_stops_a_program_that_never_ends() {
         let program = Parser::new(lex("let i = 0\nwhile true {\n    i = i + 1\n}").unwrap())
             .parse_program()

@@ -689,14 +689,15 @@ impl Compiler<'_> {
 
     fn statement(&mut self, stmt: &Stmt) -> Result<(), Error> {
         match stmt {
-            Stmt::Let(name, _, Expr::Function { .. }) if self.defines_global(name) => {
+            Stmt::Let(name, _, Expr::Function { .. }) if self.at_global_level() => {
                 self.value(expr_of(stmt))?;
                 if let Some(proto) = self.current().proto.protos.last_mut()
                     && let Some(proto) = Rc::get_mut(proto)
                 {
                     proto.top_level = true;
                 }
-                self.define(name);
+                let slot = self.globals.slot(name);
+                self.emit(Code::DefineGlobal(slot));
             }
             Stmt::Let(name, _, expr @ Expr::Function { .. }) if !self.defines_global(name) => {
                 self.emit(Code::None);
