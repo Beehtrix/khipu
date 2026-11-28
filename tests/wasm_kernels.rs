@@ -142,13 +142,14 @@ fn emitted_webassembly_matches_the_interpreter() {
 }
 
 #[test]
-fn list_kernels_are_refused_rather_than_emitted() {
-    let program = "fn count(flags: list<bool>) -> number {\n    let n = 0\n    for flag in flags {\n        if flag {\n            n = n + 1\n        }\n    }\n    return n\n}\nfn grow(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}";
+fn list_global_and_none_kernels_are_refused_rather_than_emitted() {
+    let program = "fn count(flags: list<bool>) -> number {\n    let n = 0\n    for flag in flags {\n        if flag {\n            n = n + 1\n        }\n    }\n    return n\n}\nfn grow(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}\nfn bump() -> number {\n    counter = counter + 1\n    return counter\n}\nfn quiet(n: number) {\n    let m = n + 1\n}";
     let block = Parser::new(lex(program).unwrap()).parse_program().unwrap();
     let sources = top_level(&block);
     let find = |name: &str| sources.iter().find(|s| s.name == name).cloned();
-    for root in ["count", "grow"] {
-        let kernels = group(root, &find, &[], khipu::kernel::Builtins::ALL).unwrap();
+    let globals = |name: &str| (name == "counter").then_some(khipu::kernel::Kind::Num);
+    for root in ["count", "grow", "bump", "quiet"] {
+        let kernels = group(root, &find, &[], khipu::kernel::Builtins::ALL, &globals).unwrap();
         assert!(
             module(&kernels).is_err(),
             "{root} must be refused by the WebAssembly backend"

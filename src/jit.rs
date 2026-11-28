@@ -20,6 +20,7 @@ pub struct Context {
     pub wrote: u32,
     pub index: f64,
     pub length: f64,
+    pub globals: usize,
 }
 
 pub const TOO_DEEP: u32 = 1;
@@ -60,7 +61,7 @@ fn block_args(values: &[Value]) -> Vec<BlockArg> {
 
 fn ty(kind: Kind) -> types::Type {
     match kind {
-        Kind::Num => types::F64,
+        Kind::Num | Kind::None => types::F64,
         Kind::Bool => types::I8,
         Kind::Struct(_) => unreachable!("struct values are passed as their fields"),
         Kind::List(_) => types::I64,
@@ -230,7 +231,7 @@ fn define_entry(
             .ins()
             .load(types::F64, MemFlagsData::trusted(), pointer, 8 * at as i32);
         args.push(match kind {
-            Kind::Num => raw,
+            Kind::Num | Kind::None => raw,
             Kind::Bool => {
                 let zero = b.ins().f64const(0.0);
                 b.ins().fcmp(FloatCC::NotEqual, raw, zero)
@@ -248,7 +249,7 @@ fn define_entry(
     let mut first = b.ins().f64const(0.0);
     for (at, value) in results.iter().enumerate() {
         let raw = match kernel.flat_returns()[at] {
-            Kind::Num => *value,
+            Kind::Num | Kind::None => *value,
             Kind::Bool => {
                 let wide = b.ins().uextend(types::I32, *value);
                 b.ins().fcvt_from_uint(types::F64, wide)
@@ -324,7 +325,7 @@ fn define_kernel(
     for kind in &kernel.locals {
         let variable = b.declare_var(ty(*kind));
         let initial = match kind {
-            Kind::Num => b.ins().f64const(0.0),
+            Kind::Num | Kind::None => b.ins().f64const(0.0),
             Kind::Bool => b.ins().iconst(types::I8, 0),
             Kind::Struct(_) => unreachable!("struct locals are split into fields"),
             Kind::List(_) => b.ins().iconst(types::I64, 0),
@@ -400,7 +401,7 @@ fn define_kernel(
         for (logical, base) in kernel.param_bases.iter().enumerate() {
             let value = lowering.b.use_var(lowering.locals[*base as usize]);
             let raw = match kernel.signature.params[logical] {
-                Kind::Num => value,
+                Kind::Num | Kind::None => value,
                 Kind::Bool => {
                     let wide = lowering.b.ins().uextend(types::I32, value);
                     lowering.b.ins().fcvt_from_uint(types::F64, wide)
@@ -438,7 +439,7 @@ fn failure_values(b: &mut FunctionBuilder, kinds: &[Kind]) -> Vec<Value> {
     kinds
         .iter()
         .map(|kind| match *kind {
-            Kind::Num => b.ins().f64const(f64::NAN),
+            Kind::Num | Kind::None => b.ins().f64const(f64::NAN),
             Kind::Bool => b.ins().iconst(types::I8, 0),
             Kind::Struct(_) => unreachable!("struct returns are flattened"),
             Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
@@ -477,6 +478,20 @@ impl Lowering<'_, '_> {
     fn statement(&mut self, stmt: &Stmt) {
         match stmt {
             Stmt::Set(slot, value) => self.assign(*slot, value),
+            Stmt::SetGlobal(at, value) => {
+                let value = self.scalar(value);
+                let raw = match self.kernel.globals[*at as usize].1 {
+                    Kind::Bool => {
+                        let wide = self.b.ins().uextend(types::I32, value);
+                        self.b.ins().fcvt_from_uint(types::F64, wide)
+                    }
+                    _ => value,
+                };
+                let globals = self.globals();
+                self.b
+                    .ins()
+                    .store(MemFlagsData::trusted(), raw, globals, 8 * *at as i32);
+            }
             Stmt::MakeStruct(base, fields) => {
                 for (at, field) in fields.iter().enumerate() {
                     let value = self.scalar(field);
@@ -702,6 +717,12 @@ impl Lowering<'_, '_> {
             .store(MemFlagsData::trusted(), line, self.state, 8);
     }
 
+    fn globals(&mut self) -> Value {
+        self.b
+            .ins()
+            .load(types::I64, MemFlagsData::trusted(), self.state, 32)
+    }
+
     fn wrote(&mut self) {
         let one = self.b.ins().iconst(types::I32, 1);
         self.b
@@ -791,6 +812,20 @@ impl Lowering<'_, '_> {
                 }
                 self.b.use_var(self.locals[*slot as usize])
             }
+            Expr::Global(at) => {
+                let globals = self.globals();
+                let raw =
+                    self.b
+                        .ins()
+                        .load(types::F64, MemFlagsData::trusted(), globals, 8 * *at as i32);
+                match self.kernel.globals[*at as usize].1 {
+                    Kind::Bool => {
+                        let zero = self.b.ins().f64const(0.0);
+                        self.b.ins().fcmp(FloatCC::NotEqual, raw, zero)
+                    }
+                    _ => raw,
+                }
+            }
             Expr::Struct(base, _) => {
                 let fields = self
                     .kernel
@@ -857,7 +892,7 @@ impl Lowering<'_, '_> {
                 };
                 self.b.ins().icmp(cc, left, right)
             }
-            Expr::Compare(_, Kind::Struct(_) | Kind::List(_), _, _) => {
+            Expr::Compare(_, Kind::Struct(_) | Kind::List(_) | Kind::None, _, _) => {
                 unreachable!("struct and list comparison is not lowered")
             }
             Expr::And(left, right) | Expr::Or(left, right) => {
@@ -951,6 +986,7 @@ mod tests {
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
             crate::kernel::Builtins::ALL,
+            &|_| None,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -973,6 +1009,7 @@ mod tests {
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
             crate::kernel::Builtins::ALL,
+            &|_| None,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -1036,6 +1073,7 @@ mod tests {
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
             crate::kernel::Builtins::ALL,
+            &|_| None,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -1216,13 +1254,19 @@ mod tests {
             "created", "strings", "returned", "written", "copied", "outer", "again", "mixed",
         ] {
             assert!(
-                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_err(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {
+                    None
+                })
+                .is_err(),
                 "{root} must be rejected"
             );
         }
         for root in ["inner", "looped"] {
             assert!(
-                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_ok(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {
+                    None
+                })
+                .is_ok(),
                 "{root} must compile"
             );
         }
@@ -1230,7 +1274,7 @@ mod tests {
             push: false,
             ..crate::kernel::Builtins::ALL
         };
-        assert!(group("inner", &find, &structs, no_push).is_err());
+        assert!(group("inner", &find, &structs, no_push, &|_| None).is_err());
     }
 
     #[test]
@@ -1323,13 +1367,19 @@ mod tests {
             "wrong_struct",
         ] {
             assert!(
-                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_err(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {
+                    None
+                })
+                .is_err(),
                 "{root} must be rejected"
             );
         }
         for root in ["take", "escape"] {
             assert!(
-                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_ok(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {
+                    None
+                })
+                .is_ok(),
                 "{root} must compile"
             );
         }

@@ -1300,7 +1300,8 @@ impl Vm {
                             continue;
                         };
                         let depth = self.frames.len() as u32;
-                        let outcome = crate::native::run_loop(&native, &mut values, depth);
+                        let outcome =
+                            crate::native::run_loop(&native, &mut values, &closure.globals, depth);
                         if matches!(outcome, Ok(None)) {
                             continue;
                         }

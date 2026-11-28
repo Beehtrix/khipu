@@ -1755,6 +1755,33 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn native_code_reads_and_writes_number_and_bool_globals() {
+        let program = "let counter = 0\nlet flag = false\nfn bump() {\n    counter = counter + 1\n}\nfn toggle() {\n    flag = !flag\n}\nfn read() -> number {\n    return counter * 2\n}\nlet i = 0\nwhile i < 1000 {\n    bump()\n    toggle()\n    i = i + 1\n}\nlet r = none\nfor k in range(100) {\n    r = bump()\n}\nlet total = 0\nfn add(n: number) {\n    total = total + n\n}\nfor j in range(10) {\n    add(j)\n    total = total + 1\n}\n\"${counter} ${flag} ${read()} ${r} ${total}\"";
+        assert_eq!(string(program), "1100 false 2200 none 55");
+
+        let mut interpreter = Interpreter::new();
+        run_in(
+            &mut interpreter,
+            "let count = 0\nlet xs = [1, 2]\nfn step(xs: list<number>, at: number) -> number {\n    count = count + 1\n    return xs[at]\n}\nfn mark(xs: list<number>, at: number) -> number {\n    count = count + 1\n    xs[0] = xs[0] + 1\n    return xs[at]\n}\nfor i in range(100) {\n    step(xs, 0)\n    mark(xs, 1)\n}\ncount = 0",
+        )
+        .unwrap();
+        let error = run_in(&mut interpreter, "step(xs, 7)").unwrap_err();
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (5, "index 7 is out of range, the length is 2")
+        );
+        let error = run_in(&mut interpreter, "mark(xs, 7)").unwrap_err();
+        assert_eq!(
+            (error.line, error.message.as_str()),
+            (10, "index 7 is out of range, the length is 2")
+        );
+        match run_in(&mut interpreter, "\"${count} ${xs[0]}\"").unwrap() {
+            Some(Value::Str(text)) => assert_eq!(text.as_str(), "2 102"),
+            other => panic!("expected a string, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn native_loops_grow_and_walk_lists_like_the_interpreter() {
         let program = "let xs = []\nfor i in range(100) {\n    push(xs, i * 2)\n}\nlet flags = []\nfor i in range(10) {\n    push(flags, i % 3 == 0)\n}\nflags[1] = true\nlet total = 0\nfor x in xs {\n    total = total + x\n}\nlet count = 0\nfor flag in flags {\n    if flag {\n        count = count + 1\n    }\n}\nlet live = [1]\nlet steps = 0\nfor x in live {\n    if x < 5 {\n        push(live, x + 1)\n    }\n    steps = steps + 1\n}\n\"${total} ${count} ${flags} ${steps} ${live}\"";
         assert_eq!(

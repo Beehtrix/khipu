@@ -98,6 +98,29 @@ struct Lookup<'a> {
 }
 
 impl Lookup<'_> {
+    fn kind(&self, name: &str) -> Option<Kind> {
+        let slot = self.globals.names.iter().position(|n| n == name)?;
+        match &self.globals.values[slot] {
+            Some(Value::Number(_)) => Some(Kind::Num),
+            Some(Value::Bool(_)) => Some(Kind::Bool),
+            _ => None,
+        }
+    }
+
+    fn slots(&self, kernels: &mut [Kernel]) -> Option<()> {
+        for kernel in kernels {
+            kernel.slots = kernel
+                .globals
+                .iter()
+                .map(|(name, _)| {
+                    let slot = self.globals.names.iter().position(|n| n == name)?;
+                    Some(slot as u32)
+                })
+                .collect::<Option<_>>()?;
+        }
+        Some(())
+    }
+
     fn find(&self, name: &str) -> Option<Rc<Source>> {
         let slot = self.globals.names.iter().position(|n| n == name)?;
         let Some(Value::Function(callee)) = &self.globals.values[slot] else {
@@ -167,7 +190,7 @@ fn attempt(closure: &Closure, generation: u32) -> Option<Native> {
         .protos
         .borrow_mut()
         .insert(root.name.clone(), root_proto);
-    let kernels = kernel::group(
+    let mut kernels = kernel::group(
         &root.name,
         &|name| {
             if name == root.name {
@@ -178,8 +201,10 @@ fn attempt(closure: &Closure, generation: u32) -> Option<Native> {
         },
         &closure.proto.kernel_struct_layouts,
         builtins,
+        &|name| lookup.kind(name),
     )
     .ok()?;
+    lookup.slots(&mut kernels)?;
     let protos = lookup.protos.into_inner();
     install(&kernels, &protos, generation)?.into_iter().next()
 }
@@ -211,14 +236,16 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
             protos: RefCell::new(HashMap::new()),
         };
         let builtins = builtins(&lookup.globals);
-        let kernels = kernel::group_loop(
+        let mut kernels = kernel::group_loop(
             source,
             kinds,
             &|name| lookup.find(name),
             &closure.proto.kernel_struct_layouts,
             builtins,
+            &|name| lookup.kind(name),
         )
         .ok()?;
+        lookup.slots(&mut kernels)?;
         let protos = lookup.protos.into_inner();
         install(&kernels, &protos, generation)?.into_iter().next()
     };
@@ -248,13 +275,73 @@ pub struct Fault {
     pub message: String,
 }
 
-pub fn run_loop(native: &Native, values: &mut [Value], depth: u32) -> Result<Option<()>, Fault> {
+fn load_globals(native: &Native, store: &GlobalStore, buffer: &mut [f64; 16]) -> Option<()> {
+    let globals = store.borrow();
+    for ((slot, (_, kind)), value) in native
+        .kernel
+        .slots
+        .iter()
+        .zip(&native.kernel.globals)
+        .zip(buffer.iter_mut())
+    {
+        *value = match (globals.values.get(*slot as usize)?, kind) {
+            (Some(Value::Number(n)), Kind::Num) => *n,
+            (Some(Value::Bool(b)), Kind::Bool) => f64::from(*b),
+            _ => return None,
+        };
+    }
+    Some(())
+}
+
+fn store_globals(native: &Native, store: &GlobalStore, buffer: &[f64; 16]) {
+    let mut globals = store.borrow_mut();
+    for ((slot, (_, kind)), value) in native
+        .kernel
+        .slots
+        .iter()
+        .zip(&native.kernel.globals)
+        .zip(buffer)
+    {
+        globals.values[*slot as usize] = Some(match kind {
+            Kind::Bool => Value::Bool(*value != 0.0),
+            _ => Value::Number(*value),
+        });
+    }
+}
+
+fn run_with_globals(
+    native: &Native,
+    raw: &mut [f64; 16],
+    out: Option<&mut [f64; 16]>,
+    globals: &GlobalStore,
+    depth: u32,
+) -> Result<Option<f64>, Fault> {
+    if native.kernel.globals.is_empty() {
+        return run(native, raw, out, None, depth);
+    }
+    let mut buffer = [0.0; 16];
+    if load_globals(native, globals, &mut buffer).is_none() {
+        return Ok(None);
+    }
+    let outcome = run(native, raw, out, Some(&mut buffer), depth);
+    if !matches!(outcome, Ok(None)) {
+        store_globals(native, globals, &buffer);
+    }
+    outcome
+}
+
+pub fn run_loop(
+    native: &Native,
+    values: &mut [Value],
+    globals: &GlobalStore,
+    depth: u32,
+) -> Result<Option<()>, Fault> {
     let mut lists = Vec::new();
     let Some(mut raw) = arguments(native, values, &mut lists) else {
         return Ok(None);
     };
     let mut out = [0.0; 16];
-    let outcome = run(native, &mut raw, Some(&mut out), depth);
+    let outcome = run_with_globals(native, &mut raw, Some(&mut out), globals, depth);
     if matches!(outcome, Ok(None)) {
         return Ok(None);
     }
@@ -265,7 +352,9 @@ pub fn run_loop(native: &Native, values: &mut [Value], depth: u32) -> Result<Opt
             Kind::Num => *value = Value::Number(raw[slot]),
             Kind::Bool => *value = Value::Bool(raw[slot] != 0.0),
             Kind::List(_) => slot += 2,
-            Kind::Struct(_) => unreachable!("loop variables are never structs"),
+            Kind::Struct(_) | Kind::None => {
+                unreachable!("loop variables are never structs or none")
+            }
         }
         slot += 1;
     }
@@ -283,7 +372,7 @@ pub fn call(
     let Some(mut raw) = arguments(native, args, &mut lists) else {
         return Ok(None);
     };
-    let Some(value) = run(native, &mut raw, None, depth)? else {
+    let Some(value) = run_with_globals(native, &mut raw, None, globals, depth)? else {
         return Ok(None);
     };
     raw[0] = value;
@@ -394,6 +483,7 @@ fn result(
 ) -> Option<Value> {
     match native.returns {
         Kind::Num => Some(Value::Number(raw[0])),
+        Kind::None => Some(Value::None),
         Kind::Bool => Some(Value::Bool(raw[0] != 0.0)),
         Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
         Kind::Struct(index) => {
@@ -419,7 +509,7 @@ fn result(
                 fields.push(match kind {
                     Kind::Num => Value::Number(raw[at]),
                     Kind::Bool => Value::Bool(raw[at] != 0.0),
-                    Kind::Struct(_) | Kind::List(_) => return None,
+                    Kind::Struct(_) | Kind::List(_) | Kind::None => return None,
                 });
             }
             Some(Value::instance(Instance::new(def, fields)))
@@ -449,12 +539,14 @@ mod backend {
         native: &Native,
         raw: &mut [f64; 16],
         out: Option<&mut [f64; 16]>,
+        globals: Option<&mut [f64; 16]>,
         depth: u32,
     ) -> Result<Option<f64>, Fault> {
         CONTEXT.with(|context| {
             let mut context = context.borrow_mut();
             *context = Context {
                 depth,
+                globals: globals.map_or(0, |globals| globals.as_mut_ptr() as usize),
                 ..Context::default()
             };
             let raw = raw.as_mut_ptr();
@@ -463,7 +555,8 @@ mod backend {
             // with `native.arity` values, `raw` and `out` each point at 16 f64
             // slots (the same slots when the caller no longer needs the
             // arguments: the entry reads them all before it stores a result),
-            // and the context lives for the whole call.
+            // the context lives for the whole call, and its `globals` points at
+            // 16 f64 slots that outlive it whenever the kernel reads a global.
             let value = unsafe { (native.target)(&mut *context, raw, out) };
             if context.error == 0 {
                 return Ok(Some(value));
@@ -526,6 +619,7 @@ mod backend {
         native: &Native,
         raw: &mut [f64; 16],
         _out: Option<&mut [f64; 16]>,
+        _globals: Option<&mut [f64; 16]>,
         depth: u32,
     ) -> Result<Option<f64>, Fault> {
         // SAFETY: both imports are provided by the page that instantiated this

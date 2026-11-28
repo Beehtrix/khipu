@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -12,6 +12,7 @@ pub enum Kind {
     Bool,
     Struct(u32),
     List(Elem),
+    None,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +45,24 @@ impl Builtins {
     };
 }
 
+pub type GlobalKinds<'a> = dyn Fn(&str) -> Option<Kind> + 'a;
+
+pub struct Outer<'a> {
+    builtins: Builtins,
+    kind: &'a GlobalKinds<'a>,
+    used: RefCell<Vec<(String, Kind)>>,
+}
+
+impl<'a> Outer<'a> {
+    pub fn new(builtins: Builtins, kind: &'a GlobalKinds<'a>) -> Self {
+        Outer {
+            builtins,
+            kind,
+            used: RefCell::new(Vec::new()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arith {
     Add,
@@ -68,6 +87,7 @@ pub enum Expr {
     Num(f64),
     Bool(bool),
     Local(u32),
+    Global(u32),
     Struct(u32, u32),
     GetField(u32, u32),
     ListLen(u32),
@@ -84,6 +104,7 @@ pub enum Expr {
 #[derive(Debug, Clone)]
 pub enum Stmt {
     Set(u32, Expr),
+    SetGlobal(u32, Expr),
     If(Expr, Vec<Stmt>, Vec<Stmt>),
     While(Expr, Vec<Stmt>),
     Whole(Vec<u32>, u32),
@@ -133,6 +154,8 @@ pub struct Kernel {
     pub structs: Vec<StructDef>,
     pub layouts: Vec<(String, Vec<(String, Kind)>)>,
     pub param_bases: Vec<u32>,
+    pub globals: Vec<(String, Kind)>,
+    pub slots: Vec<u32>,
 }
 
 impl Kernel {
@@ -388,6 +411,17 @@ pub fn kind_of(
     }
 }
 
+fn returns_value(block: &Block) -> bool {
+    block.iter().any(|(_, stmt)| match stmt {
+        AstStmt::Return(Some(_)) => true,
+        AstStmt::If(_, then, otherwise) => {
+            returns_value(then) || otherwise.as_ref().is_some_and(returns_value)
+        }
+        AstStmt::While(_, body) | AstStmt::For(_, _, body) => returns_value(body),
+        _ => false,
+    })
+}
+
 pub fn assumed_signature(
     source: &Source,
     structs: &[(String, Vec<(String, Kind)>)],
@@ -397,10 +431,12 @@ pub fn assumed_signature(
         .iter()
         .map(|ty| kind_of(ty.as_ref(), structs))
         .collect::<Result<Vec<_>, _>>()?;
-    let signature = Signature {
-        params,
-        returns: kind_of(source.returns.as_ref(), structs)?,
+    let returns = match &source.returns {
+        Some(Type::None) => Kind::None,
+        None if !returns_value(&source.body) => Kind::None,
+        ty => kind_of(ty.as_ref(), structs)?,
     };
+    let signature = Signature { params, returns };
     valid_signature(&signature, structs)?;
     Ok(signature)
 }
@@ -438,6 +474,7 @@ struct Lowering<'a> {
     returns: Option<Kind>,
     loops: usize,
     builtins: Builtins,
+    outer: &'a Outer<'a>,
     owned: Vec<u32>,
     struct_index: HashMap<String, usize>,
     struct_layouts: Vec<(Vec<String>, Vec<Kind>)>,
@@ -458,7 +495,7 @@ pub fn lower(
     signature: &Signature,
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
     structs: &[(String, Vec<(String, Kind)>)],
-    builtins: Builtins,
+    outer: &Outer,
     root: bool,
 ) -> Lowered<Kernel> {
     valid_signature(signature, structs)?;
@@ -468,7 +505,8 @@ pub fn lower(
         scopes: vec![HashMap::new()],
         returns: Some(signature.returns),
         loops: 0,
-        builtins,
+        builtins: outer.builtins,
+        outer,
         owned: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
@@ -499,7 +537,10 @@ pub fn lower(
         };
         lowering.param_bases.push(base);
     }
-    let body = lowering.block(&source.body)?;
+    let mut body = lowering.block(&source.body)?;
+    if signature.returns == Kind::None && !always_returns(&body) {
+        body.push(Stmt::Return(Expr::Num(0.0)));
+    }
     if !always_returns(&body) {
         return unsupported("a path that ends without a return value");
     }
@@ -512,6 +553,8 @@ pub fn lower(
         structs: lowering.kernel_structs,
         layouts: structs.to_vec(),
         param_bases: lowering.param_bases,
+        globals: Vec::new(),
+        slots: Vec::new(),
     })
 }
 
@@ -520,7 +563,7 @@ pub fn lower_loop(
     kinds: &[Kind],
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
     structs: &[(String, Vec<(String, Kind)>)],
-    builtins: Builtins,
+    outer: &Outer,
 ) -> Lowered<Kernel> {
     let signature = Signature {
         params: kinds.to_vec(),
@@ -533,7 +576,8 @@ pub fn lower_loop(
         scopes: vec![HashMap::new()],
         returns: None,
         loops: 0,
-        builtins,
+        builtins: outer.builtins,
+        outer,
         owned: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
@@ -573,6 +617,8 @@ pub fn lower_loop(
         structs: lowering.kernel_structs,
         layouts: structs.to_vec(),
         param_bases: lowering.param_bases,
+        globals: Vec::new(),
+        slots: Vec::new(),
     })
 }
 
@@ -605,6 +651,22 @@ impl Lowering<'_> {
         } else {
             Some(Var::Scalar(slot))
         }
+    }
+
+    fn global(&self, name: &str) -> Lowered<Option<(u32, Kind)>> {
+        let Some(kind) = (self.outer.kind)(name) else {
+            return Ok(None);
+        };
+        let mut used = self.outer.used.borrow_mut();
+        let at = match used.iter().position(|(known, _)| known == name) {
+            Some(at) => at,
+            None if used.len() < 16 => {
+                used.push((name.to_string(), kind));
+                used.len() - 1
+            }
+            None => return unsupported("more than 16 global variables"),
+        };
+        Ok(Some((at as u32, used[at].1)))
     }
 
     fn resolve(&self, name: &str) -> Option<u32> {
@@ -762,6 +824,7 @@ impl Lowering<'_> {
                 let slot = match kind {
                     Kind::Struct(index) => self.declare_struct(name, index as usize),
                     Kind::List(_) => return unsupported("copying a list variable"),
+                    Kind::None => return unsupported("keeping the none a function returns"),
                     kind => self.declare(name, kind),
                 };
                 Stmt::Set(slot, value)
@@ -771,7 +834,11 @@ impl Lowering<'_> {
                     return unsupported("assigning a struct variable");
                 }
                 let Some(slot) = self.resolve(name) else {
-                    return unsupported("writing a global variable");
+                    let Some((at, kind)) = self.global(name)? else {
+                        return unsupported("writing a global variable");
+                    };
+                    let value = self.operand(value, kind, "a global variable that changes type")?;
+                    return Ok(vec![Stmt::SetGlobal(at, value)]);
                 };
                 let (value, kind) = self.expression(value)?;
                 if self.locals[slot as usize] != kind {
@@ -816,6 +883,9 @@ impl Lowering<'_> {
                     return unsupported("a return value of another type");
                 }
                 Stmt::Return(value)
+            }
+            AstStmt::Return(None) if self.returns == Some(Kind::None) => {
+                Stmt::Return(Expr::Num(0.0))
             }
             AstStmt::Return(None) => return unsupported("a return without a value"),
             AstStmt::Expr(Ast::Call(callee, args))
@@ -963,7 +1033,10 @@ impl Lowering<'_> {
                         .expect("struct base was validated above");
                     (Expr::Struct(slot, def.layout), Kind::Struct(def.layout))
                 }
-                None => return unsupported("reading a global variable"),
+                None => match self.global(name)? {
+                    Some((at, kind)) => (Expr::Global(at), kind),
+                    None => return unsupported("reading a global variable"),
+                },
             },
             Ast::Negate(inner) => {
                 let inner = self.operand(inner, Kind::Num, "negating something not a number")?;
@@ -986,6 +1059,9 @@ impl Lowering<'_> {
             Ast::Binary(_, Op::Coalesce, _) => return unsupported("'??'"),
             Ast::Binary(left, op @ (Op::Equal | Op::NotEqual), right) => {
                 let (left, kind) = self.expression(left)?;
+                if !matches!(kind, Kind::Num | Kind::Bool) {
+                    return unsupported("comparing values that are not numbers or bools");
+                }
                 let right = self.operand(right, kind, "comparing values of different types")?;
                 let cmp = if matches!(op, Op::Equal) {
                     Cmp::Eq
@@ -1119,7 +1195,7 @@ fn resolve_group(
     root_function: Option<(&Rc<Source>, Signature)>,
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
-    builtins: Builtins,
+    outer: &Outer,
 ) -> Lowered<Vec<Kernel>> {
     let mut order: Vec<(String, Rc<Source>)> = Vec::new();
     let mut signatures: HashMap<String, (u32, Signature)> = HashMap::new();
@@ -1137,7 +1213,7 @@ fn resolve_group(
                 break;
             }
             let signature = signatures[name].1.clone();
-            match lower(source, &signature, &callees, structs, builtins, false) {
+            match lower(source, &signature, &callees, structs, outer, false) {
                 Ok(kernel) => kernels.push(kernel),
                 Err(Rejected::Needs(callee)) => {
                     missing = Some(callee);
@@ -1147,6 +1223,10 @@ fn resolve_group(
             }
         }
         let Some(callee) = missing else {
+            let used = outer.used.borrow();
+            for kernel in &mut kernels {
+                kernel.globals = used.clone();
+            }
             return Ok(kernels);
         };
         let Some(source) = find(&callee) else {
@@ -1174,15 +1254,17 @@ pub fn group(
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
     builtins: Builtins,
+    globals: &GlobalKinds,
 ) -> Lowered<Vec<Kernel>> {
     let source = find(root).ok_or(Rejected::Needs(root.to_string()))?;
     let signature = assumed_signature(&source, structs)?;
+    let outer = Outer::new(builtins, globals);
     resolve_group(
-        &|callees| lower(&source, &signature, callees, structs, builtins, true),
+        &|callees| lower(&source, &signature, callees, structs, &outer, true),
         Some((&source, signature.clone())),
         find,
         structs,
-        builtins,
+        &outer,
     )
 }
 
@@ -1192,14 +1274,24 @@ pub fn group_loop(
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
     builtins: Builtins,
+    globals: &GlobalKinds,
 ) -> Lowered<Vec<Kernel>> {
-    resolve_group(
-        &|callees| lower_loop(source, kinds, callees, structs, builtins),
+    let outer = Outer::new(builtins, globals);
+    let kernels = resolve_group(
+        &|callees| lower_loop(source, kinds, callees, structs, &outer),
         None,
         find,
         structs,
-        builtins,
-    )
+        &outer,
+    )?;
+    let shared = kernels[0]
+        .globals
+        .iter()
+        .any(|(name, _)| source.vars.iter().any(|(var, _)| var == name));
+    if shared {
+        return unsupported("a loop variable that a called function uses as a global");
+    }
+    Ok(kernels)
 }
 
 pub fn group_all(
@@ -1208,6 +1300,7 @@ pub fn group_all(
     structs: &[(String, Vec<(String, Kind)>)],
     builtins: Builtins,
 ) -> Vec<Kernel> {
+    let outer = Outer::new(builtins, &|_| None);
     let mut candidates: Vec<Rc<Source>> = functions.to_vec();
     let mut kernels = loop {
         let mut signatures: HashMap<String, (u32, Signature)> = HashMap::new();
@@ -1221,7 +1314,7 @@ pub fn group_all(
         let mut failed = Vec::new();
         for source in &candidates {
             let lowered = signatures.get(&source.name).and_then(|(_, signature)| {
-                lower(source, signature, &callees, structs, builtins, false).ok()
+                lower(source, signature, &callees, structs, &outer, false).ok()
             });
             match lowered {
                 Some(kernel) => kernels.push(kernel),
@@ -1246,7 +1339,7 @@ pub fn group_all(
     let callees = |callee: &str| signatures.get(callee).cloned();
     for source in loops {
         let kinds = vec![Kind::Num; source.vars.len()];
-        if let Ok(kernel) = lower_loop(source, &kinds, &callees, structs, builtins) {
+        if let Ok(kernel) = lower_loop(source, &kinds, &callees, structs, &outer) {
             kernels.push(kernel);
         }
     }
