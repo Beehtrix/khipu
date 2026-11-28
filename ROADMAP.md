@@ -17,7 +17,7 @@ The smart adapt to the world. The fool tries to change it. This is the fool's no
 | 10. Cleanup | `█░░░░░░░░░` 1 / 10 |
 | 11. Documentation | `██░░░░░░░░` 1 / 5 |
 
-**Next up:** Competitive with Node on the benchmark suite (as of 2026-11-27: faster on 7 of 18, within 1.2× on lists, 2–9× slower on records, strings, closures, globals and calls; see docs/audit.md)
+**Next up:** Competitive with Node on the benchmark suite (as of 2026-11-28: faster on 14 of 18, 3.6–5× slower on matrix, strings, closures and parallel; see docs/audit.md and experiments/2-typed-aot.md)
 
 The bets that may never land are in the [Experimental](#experimental) section at the end. They are not counted above.
 
@@ -124,7 +124,7 @@ Speed
 - [x] Beat Python on every sustained benchmark
 - [x] Native compilation (Cranelift)
 - [x] Compile Khipu straight to WebAssembly instructions, not only bundle the interpreter
-- [ ] Competitive with Node on the benchmark suite (as of 2026-11-27: faster on 7 of 18, within 1.2× on lists, 2–9× slower on records, strings, closures, globals and calls; see docs/audit.md)
+- [ ] Competitive with Node on the benchmark suite (as of 2026-11-28: faster on 14 of 18, 3.6–5× slower on matrix, strings, closures and parallel; see docs/audit.md and experiments/2-typed-aot.md)
 - [x] Start-up stays under 5 ms
 - [x] Work stealing, so a busy core hands tasks to idle ones
 - [x] Tasks also take turns inside deep recursion, not only in loops
