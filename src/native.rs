@@ -650,6 +650,8 @@ mod backend {
     use super::{Fault, Native};
     use crate::kernel::Kernel;
 
+    // SAFETY: the page that instantiates this module provides both imports, with
+    // the signatures declared here, before any compiled kernel can call them.
     #[link(wasm_import_module = "env")]
     unsafe extern "C" {
         fn native_call(index: u32, argc: u32, args: *mut f64, depth: u32) -> f64;
