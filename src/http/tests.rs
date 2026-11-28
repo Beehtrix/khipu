@@ -2,6 +2,33 @@ use crate::testing::{error, error_within, number, run, string};
 use crate::value::Value;
 
 #[test]
+fn failed_http_calls_name_what_failed() {
+    fn handler(_: &[Value]) -> Result<Value, String> {
+        Ok(Value::None)
+    }
+    static HANDLER: crate::value::Native = crate::value::Native {
+        name: "handler",
+        function: handler,
+    };
+    let held = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = held.local_addr().unwrap().port();
+    let args = [Value::Number(f64::from(port)), Value::Native(&HANDLER)];
+    let err = super::serve(&args).unwrap_err();
+    assert!(
+        err.starts_with(&format!("cannot listen on port {port}: ")),
+        "{err}"
+    );
+    let missing = "/nonexistent/khipu-cert.pem";
+    let err = super::tls::client_tls("localhost", Some(missing.to_string())).unwrap_err();
+    assert!(
+        err.starts_with(&format!("cannot read certificate {missing}: ")),
+        "{err}"
+    );
+    let err = super::tls::client_tls("not a host!", None).unwrap_err();
+    assert_eq!(err, "'not a host!' is not a valid host name");
+}
+
+#[test]
 fn a_protocol_check_names_what_is_needed() {
     assert_eq!(
         super::websocket_protocol(&[Value::Number(1.0)]).unwrap_err(),
