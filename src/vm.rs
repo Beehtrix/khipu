@@ -1551,3 +1551,6 @@ fn op_code_constant(code: &Code) -> Option<u32> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests;
