@@ -201,6 +201,9 @@ pub use server::{
 };
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod testing;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2291,7 +2294,7 @@ mod server {
     #[cfg(test)]
     mod tests {
         use std::io::{Read, Write};
-        use std::net::{Shutdown, TcpListener, TcpStream};
+        use std::net::{Shutdown, TcpStream};
         use std::rc::Rc;
 
         use std::os::fd::AsRawFd;
@@ -2299,6 +2302,7 @@ mod server {
         use std::sync::{Arc, Mutex};
         use std::time::Duration;
 
+        use super::super::testing::pair;
         use super::Incoming;
         use super::read_request;
         use super::{
@@ -2309,14 +2313,6 @@ mod server {
         use super::{Parsed, Raw, build_request, parse_request, take_request};
         use crate::task::Endpoint;
         use crate::value::Value;
-
-        fn pair() -> (TcpStream, TcpStream) {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-            let address = listener.local_addr().unwrap();
-            let client = TcpStream::connect(address).unwrap();
-            let (server, _) = listener.accept().unwrap();
-            (client, server)
-        }
 
         fn read_request_bytes(raw: &[u8]) -> Option<Incoming> {
             let (mut client, server) = pair();
