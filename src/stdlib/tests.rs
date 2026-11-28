@@ -2,6 +2,14 @@ use crate::testing::{boolean, error, number, string};
 use crate::value::Value;
 
 #[test]
+fn unknown_math_functions_are_named_exactly() {
+    assert_eq!(
+        super::math(&[Value::str("nope"), Value::Number(1.0)]).unwrap_err(),
+        "unknown math function 'nope'"
+    );
+}
+
+#[test]
 fn native_checks_name_what_is_needed_and_what_was_given() {
     let wrong = Value::Number(1.0);
     assert_eq!(

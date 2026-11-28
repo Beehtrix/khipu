@@ -2,6 +2,14 @@ use crate::testing::{boolean, error, error_within, number, string};
 use crate::value::Value;
 
 #[test]
+fn select_reports_a_missing_list_exactly() {
+    assert_eq!(
+        super::select(&[Value::Number(1.0)]).unwrap_err(),
+        "select needs a list of channels"
+    );
+}
+
+#[test]
 fn close_reports_each_wrong_argument_in_the_voice() {
     let channel = super::channel(&[]).unwrap();
     assert_eq!(

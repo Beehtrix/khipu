@@ -30,6 +30,10 @@ fn failed_http_calls_name_what_failed() {
         super::accept(&[Value::Number(9_999_999.0)]).unwrap_err(),
         "the server is not listening"
     );
+    assert_eq!(
+        super::websocket_connect(&[Value::str("ws://localhost:bad/")]).unwrap_err(),
+        "'bad' in ws://localhost:bad/ is not a port"
+    );
 }
 
 #[test]
