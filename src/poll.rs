@@ -32,7 +32,7 @@ impl Poller {
         check(unsafe {
             libc::kevent(
                 self.0,
-                &change,
+                &raw const change,
                 1,
                 std::ptr::null_mut(),
                 0,
@@ -54,7 +54,7 @@ impl Poller {
         let mut events = [empty; 256];
         let wait = libc::timespec {
             tv_sec: timeout.as_secs() as libc::time_t,
-            tv_nsec: timeout.subsec_nanos() as libc::c_long,
+            tv_nsec: libc::c_long::from(timeout.subsec_nanos()),
         };
         // SAFETY: the kernel writes at most events.len() entries into the local array.
         let found = unsafe {
@@ -64,7 +64,7 @@ impl Poller {
                 0,
                 events.as_mut_ptr(),
                 events.len() as libc::c_int,
-                &wait,
+                &raw const wait,
             )
         };
         let found = match check(found) {
@@ -130,10 +130,12 @@ impl Drop for Poller {
     }
 }
 
+#[must_use]
 pub fn writable(fd: RawFd, timeout: Duration) -> bool {
     ready(fd, libc::POLLOUT, timeout)
 }
 
+#[must_use]
 pub fn readable(fd: RawFd, timeout: Duration) -> bool {
     ready(fd, libc::POLLIN, timeout)
 }
@@ -146,5 +148,5 @@ fn ready(fd: RawFd, events: libc::c_short, timeout: Duration) -> bool {
     };
     let millis = timeout.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
     // SAFETY: one pollfd is passed from a live local.
-    unsafe { libc::poll(&mut wanted, 1, millis) > 0 }
+    unsafe { libc::poll(&raw mut wanted, 1, millis) > 0 }
 }

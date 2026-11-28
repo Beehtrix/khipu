@@ -47,6 +47,7 @@ impl Default for Checker {
 }
 
 impl Checker {
+    #[must_use]
     pub fn new() -> Self {
         let globals = HashMap::from([
             ("print".to_string(), Type::Any),
@@ -132,6 +133,7 @@ impl Checker {
         self.scopes.push(scope);
     }
 
+    #[must_use]
     pub fn with_library() -> Self {
         let mut checker = Checker::new();
         let library = crate::lexer::lex_prelude(crate::stdlib::PRELUDE)
@@ -146,6 +148,7 @@ impl Checker {
         checker
     }
 
+    #[must_use]
     pub fn global(&self, name: &str) -> Option<&Type> {
         self.scopes[0].get(name)
     }
@@ -154,6 +157,7 @@ impl Checker {
         self.scopes[0].iter()
     }
 
+    #[must_use]
     pub fn members(&self, ty: &Type) -> Vec<(String, Type)> {
         let method = |method: &Method| {
             Type::Function(method.params.clone(), Box::new(method.returns.clone()))
@@ -1038,7 +1042,7 @@ impl Checker {
             self.enter(scope);
             let arm_type = match &arm.body {
                 ArmBody::Expr(expr) => self.expression(expr),
-                ArmBody::Block(block) => self.block(block).map(|_| Type::None),
+                ArmBody::Block(block) => self.block(block).map(|()| Type::None),
             };
             self.scopes.pop();
             let arm_type = arm_type?;
@@ -1157,6 +1161,7 @@ fn comparable(left: &Type, right: &Type) -> bool {
     }
 }
 
+#[must_use]
 pub fn assignable(actual: &Type, expected: &Type) -> bool {
     match (actual, expected) {
         (Type::Any | Type::Param(_), _) | (_, Type::Any | Type::Param(_)) => true,
@@ -1180,16 +1185,15 @@ pub fn assignable(actual: &Type, expected: &Type) -> bool {
 
 fn unify(param: &Type, actual: &Type, bindings: &mut HashMap<String, Type>) -> bool {
     match (param, actual) {
-        (Type::Param(name), actual) => match bindings.get(name) {
-            Some(bound) => {
+        (Type::Param(name), actual) => {
+            if let Some(bound) = bindings.get(name) {
                 let bound = bound.clone();
                 assignable(actual, &bound)
-            }
-            None => {
+            } else {
                 bindings.insert(name.clone(), actual.clone());
                 true
             }
-        },
+        }
         (Type::List(param), Type::List(actual)) => unify(param, actual, bindings),
         (Type::Optional(_), Type::None) => true,
         (Type::Optional(param), Type::Optional(actual)) => unify(param, actual, bindings),

@@ -208,18 +208,15 @@ fn percent_decode(text: &str) -> String {
                         _ => None,
                     }
                 };
-                match (
+                if let (Some(hi), Some(lo)) = (
                     bytes.get(at + 1).and_then(|h| hex(*h)),
                     bytes.get(at + 2).and_then(|h| hex(*h)),
                 ) {
-                    (Some(hi), Some(lo)) => {
-                        out.push(hi * 16 + lo);
-                        at += 3;
-                    }
-                    _ => {
-                        out.push(bytes[at]);
-                        at += 1;
-                    }
+                    out.push(hi * 16 + lo);
+                    at += 3;
+                } else {
+                    out.push(bytes[at]);
+                    at += 1;
                 }
             }
             byte => {
@@ -497,7 +494,7 @@ mod tests {
         assert!(read_request_bytes(&long_line).is_none());
 
         let mut many = b"GET / HTTP/1.1\r\n".to_vec();
-        for index in 0..MAX_HEADERS + 1 {
+        for index in 0..=MAX_HEADERS {
             many.extend_from_slice(format!("X-H{index}: v\r\n").as_bytes());
         }
         many.extend_from_slice(b"\r\n");

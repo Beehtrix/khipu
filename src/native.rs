@@ -48,6 +48,7 @@ pub fn invalidate() {
     GENERATION.set(GENERATION.get() + 1);
 }
 
+#[must_use]
 pub fn entry(closure: &Closure) -> Option<Native> {
     let proto = &closure.proto;
     let generation = GENERATION.get();
@@ -242,12 +243,11 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
                     return None;
                 }
                 let layout = kernel::record_layout(&fields);
-                let index = match layouts.iter().position(|known| *known == layout) {
-                    Some(index) => index,
-                    None => {
-                        layouts.push(layout);
-                        layouts.len() - 1
-                    }
+                let index = if let Some(index) = layouts.iter().position(|known| *known == layout) {
+                    index
+                } else {
+                    layouts.push(layout);
+                    layouts.len() - 1
                 };
                 Some(Kind::Struct(index as u32))
             }
@@ -489,12 +489,12 @@ pub fn arguments<'a>(
                 }
                 let (handle, data, len) = match (&mut *list, elem) {
                     (List::Numbers(numbers), Elem::Num) => (
-                        numbers as *mut Vec<f64> as u64,
+                        std::ptr::from_mut::<Vec<f64>>(numbers) as u64,
                         numbers.as_mut_ptr() as u64,
                         numbers.len(),
                     ),
                     (List::Bools(flags), Elem::Bool) => (
-                        flags as *mut Vec<bool> as u64,
+                        std::ptr::from_mut::<Vec<bool>>(flags) as u64,
                         flags.as_mut_ptr() as u64,
                         flags.len(),
                     ),
@@ -584,6 +584,7 @@ mod backend {
         static CONTEXT: RefCell<Context> = RefCell::new(Context::default());
     }
 
+    #[must_use]
     pub fn targets(kernels: &[Kernel]) -> Option<Vec<super::Target>> {
         let compiled = jit::compile(kernels).ok()?;
         Some(compiled.into_iter().map(|c| c.entry).collect())
@@ -611,7 +612,7 @@ mod backend {
             // arguments: the entry reads them all before it stores a result),
             // the context lives for the whole call, and its `globals` points at
             // 16 f64 slots that outlive it whenever the kernel reads a global.
-            let value = unsafe { (native.target)(&mut *context, raw, out) };
+            let value = unsafe { (native.target)(&raw mut *context, raw, out) };
             if context.error == 0 {
                 return Ok(Some(value));
             }

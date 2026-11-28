@@ -95,7 +95,7 @@ pub fn compile(kernels: &[Kernel]) -> Result<Vec<Compiled>, String> {
     flags.set("opt_level", "speed").map_err(|e| e.to_string())?;
     flags.set("is_pic", "false").map_err(|e| e.to_string())?;
     let isa = cranelift_native::builder()
-        .map_err(|e| e.to_string())?
+        .map_err(std::string::ToString::to_string)?
         .finish(settings::Flags::new(flags))
         .map_err(|e| e.to_string())?;
     let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
@@ -996,7 +996,7 @@ mod tests {
         // SAFETY: the entry was produced by `compile` for `kernels[0]`, `args`
         // holds one f64 per flat parameter, and `out` holds 16 f64 slots.
         let result =
-            unsafe { (compiled[0].entry)(&mut context, args.as_mut_ptr(), out.as_mut_ptr()) };
+            unsafe { (compiled[0].entry)(&raw mut context, args.as_mut_ptr(), out.as_mut_ptr()) };
         (result, context)
     }
 
@@ -1083,7 +1083,7 @@ mod tests {
         // SAFETY: the entry was produced by `compile` for `kernels[0]`, `args`
         // holds one f64 per flat parameter, and `out` holds 16 f64 slots.
         unsafe {
-            (compiled[0].entry)(&mut context, args.as_mut_ptr(), out.as_mut_ptr());
+            (compiled[0].entry)(&raw mut context, args.as_mut_ptr(), out.as_mut_ptr());
         }
         assert_eq!(context.error, 0);
         assert_eq!(context.depth, 0);
@@ -1202,7 +1202,7 @@ mod tests {
         for values in [vec![10.0, 20.0, 30.0], vec![0.0], vec![-1.5, 2.5]] {
             let shown = values
                 .iter()
-                .map(|n| n.to_string())
+                .map(std::string::ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             let got = native_value(
@@ -1285,7 +1285,7 @@ mod tests {
         let shown = |values: &[bool]| {
             values
                 .iter()
-                .map(|b| b.to_string())
+                .map(std::string::ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -1305,7 +1305,7 @@ mod tests {
             let list = Value::list(start.iter().map(|n| Value::Number(*n)).collect());
             let shown = start
                 .iter()
-                .map(|n| n.to_string())
+                .map(std::string::ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ");
             let call = format!("grow([{shown}], {n})");

@@ -62,7 +62,7 @@ mod native {
             .open(&fresh)
             .map_err(failed)?;
         let written = std::io::Write::write_all(&mut file, text.as_bytes())
-            .and_then(|_| fs::rename(&fresh, path));
+            .and_then(|()| fs::rename(&fresh, path));
         if let Err(error) = written {
             let _ = fs::remove_file(&fresh);
             return Err(failed(error));
@@ -548,7 +548,11 @@ mod tests {
         .unwrap();
         git(&library, &["commit", "-qam", "two"]);
 
-        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let words = |list: &[&str]| {
+            list.iter()
+                .map(std::string::ToString::to_string)
+                .collect::<Vec<_>>()
+        };
         command(&words(&["init"]), &app).unwrap();
         let source = format!("{}#v1", library.display());
         command(&words(&["add", "greet", &source]), &app).unwrap();
@@ -646,7 +650,11 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
         let app = base.join("app");
         fs::create_dir_all(&app).unwrap();
-        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let words = |list: &[&str]| {
+            list.iter()
+                .map(std::string::ToString::to_string)
+                .collect::<Vec<_>>()
+        };
         let fails = |list: &[&str]| command(&words(list), &app).unwrap_err();
 
         assert_eq!(

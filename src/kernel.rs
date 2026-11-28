@@ -22,6 +22,7 @@ pub enum Elem {
 }
 
 impl Elem {
+    #[must_use]
     pub fn kind(self) -> Kind {
         match self {
             Elem::Num => Kind::Num,
@@ -172,10 +173,12 @@ pub struct Kernel {
 }
 
 impl Kernel {
+    #[must_use]
     pub fn arity(&self) -> usize {
         self.signature.params.len()
     }
 
+    #[must_use]
     pub fn struct_fields(&self, base: u32) -> Option<&[(String, Kind)]> {
         self.structs
             .iter()
@@ -183,12 +186,13 @@ impl Kernel {
             .map(|s| s.fields.as_slice())
     }
 
+    #[must_use]
     pub fn flat_params(&self) -> Vec<Kind> {
         let mut out = Vec::new();
         for kind in &self.signature.params {
             match *kind {
                 Kind::Struct(index) => {
-                    out.extend(self.layouts[index as usize].1.iter().map(|(_, kind)| *kind))
+                    out.extend(self.layouts[index as usize].1.iter().map(|(_, kind)| *kind));
                 }
                 Kind::List(elem) => out.extend([Kind::List(elem), Kind::List(elem), Kind::Num]),
                 kind => out.push(kind),
@@ -197,6 +201,7 @@ impl Kernel {
         out
     }
 
+    #[must_use]
     pub fn flat_returns(&self) -> Vec<Kind> {
         match self.signature.returns {
             Kind::Struct(index) => self.layouts[index as usize]
@@ -209,6 +214,7 @@ impl Kernel {
         }
     }
 
+    #[must_use]
     pub fn param_offsets(&self) -> Vec<usize> {
         let mut out = Vec::with_capacity(self.signature.params.len());
         let mut offset = 0;
@@ -245,6 +251,7 @@ impl LoopSource {
     }
 }
 
+#[must_use]
 pub fn loop_names(stmt: &AstStmt) -> (Vec<String>, Vec<String>) {
     let mut used = Vec::new();
     let mut called = Vec::new();
@@ -390,6 +397,7 @@ pub struct Source {
     pub looping: bool,
 }
 
+#[must_use]
 pub fn has_loop(block: &Block) -> bool {
     block.iter().any(|(_, stmt)| match stmt {
         AstStmt::While(..) | AstStmt::For(..) => true,
@@ -525,8 +533,7 @@ fn valid_signature(
     let width = |kind: &Kind| match *kind {
         Kind::Struct(index) => structs
             .get(index as usize)
-            .map(|(_, fields)| fields.len())
-            .unwrap_or(usize::MAX),
+            .map_or(usize::MAX, |(_, fields)| fields.len()),
         Kind::List(_) => 3,
         _ => 1,
     };
@@ -906,7 +913,7 @@ impl Lowering<'_> {
         }
         self.scopes.pop();
         self.line = outer;
-        result.map(|_| out)
+        result.map(|()| out)
     }
 
     fn statement(&mut self, stmt: &AstStmt) -> Lowered<Vec<Stmt>> {
@@ -1489,15 +1496,18 @@ pub fn group_all(
     kernels
 }
 
+#[must_use]
 pub fn record_layout(fields: &[(String, Kind)]) -> (String, Vec<(String, Kind)>) {
     let names: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
     (format!("{{{}}}", names.join(", ")), fields.to_vec())
 }
 
+#[must_use]
 pub fn is_record(layout: &str) -> bool {
     layout.starts_with('{')
 }
 
+#[must_use]
 pub fn top_level(program: &Block) -> Vec<Rc<Source>> {
     program
         .iter()
@@ -1525,12 +1535,14 @@ pub fn top_level(program: &Block) -> Vec<Rc<Source>> {
         .collect()
 }
 
+#[must_use]
 pub fn defines(program: &Block, name: &str) -> bool {
     program
         .iter()
         .any(|(_, stmt)| matches!(stmt, AstStmt::Let(defined, _, _) if defined == name))
 }
 
+#[must_use]
 pub fn struct_layouts(program: &Block) -> Vec<(String, Vec<(String, Kind)>)> {
     let mut out = Vec::new();
     for (_, stmt) in program {

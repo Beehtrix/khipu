@@ -230,7 +230,7 @@ fn repl() {
         }
 
         match parse(&source).and_then(|program| interpreter.run(&program)) {
-            Ok(Some(Value::None)) | Ok(None) => {}
+            Ok(Some(Value::None) | None) => {}
             Ok(Some(value)) => println!("= {value}"),
             Err(error) => eprintln!("{}", error.render("repl", &source)),
         }

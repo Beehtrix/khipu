@@ -461,7 +461,7 @@ pub(super) fn websocket(
         let mut out = lock(&stream);
         if out
             .write_all(head.as_bytes())
-            .and_then(|_| out.flush())
+            .and_then(|()| out.flush())
             .is_err()
         {
             return;
@@ -599,7 +599,7 @@ pub fn websocket_connect(args: &[Value]) -> Result<Value, String> {
     ));
     stream
         .write_all(request.as_bytes())
-        .and_then(|_| stream.flush())
+        .and_then(|()| stream.flush())
         .map_err(failed)?;
     let mut buf = Vec::new();
     let mut scratch = [0u8; 4096];
@@ -627,10 +627,10 @@ pub fn websocket_connect(args: &[Value]) -> Result<Value, String> {
     let accepted = answered
         .iter()
         .any(|(name, value)| name == "sec-websocket-accept" && *value == accept_key(&key));
-    if !status
+    if status
         .split_whitespace()
         .nth(1)
-        .is_some_and(|code| code == "101")
+        .is_none_or(|code| code != "101")
         || !accepted
     {
         return Err(format!("{url} did not accept the websocket: {status}"));
@@ -1053,7 +1053,7 @@ mod tests {
         assert_eq!(server_frame(&mut client), (0x88, vec![0x03, 0xe8]));
         let mut rest = Vec::new();
         client.read_to_end(&mut rest).unwrap();
-        assert!(rest.is_empty());
+        assert_eq!(rest, [] as [u8; 0]);
         assert_eq!(
             open.socket.send(&Value::str("late")).unwrap_err(),
             "cannot send on a closed websocket"

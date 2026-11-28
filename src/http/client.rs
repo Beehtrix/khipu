@@ -52,7 +52,7 @@ pub fn fetch(args: &[Value]) -> Result<Value, String> {
         .read_to_vec()
         .map_err(|error| format!("cannot read the reply from {url}: {error}"))?;
     Ok(Value::list(vec![
-        Value::Number(status as f64),
+        Value::Number(f64::from(status)),
         Value::str(&String::from_utf8_lossy(&raw)),
         record(found),
         Value::Bytes(Rc::new(raw)),

@@ -93,7 +93,7 @@ pub(super) fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     table
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(id, item);
     id
@@ -102,7 +102,7 @@ pub(super) fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
 pub(super) fn take<T>(table: &Mutex<Option<HashMap<u64, T>>>, id: u64) -> Option<T> {
     table
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_mut()?
         .remove(&id)
 }
@@ -147,7 +147,9 @@ const BAD_REQUEST: &[u8] =
     b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
 
 pub(super) fn lock<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|p| p.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub(super) fn send_all(
@@ -163,7 +165,7 @@ pub(super) fn send_all(
             let result = if sent < bytes.len() {
                 stream.write(&bytes[sent..]).map(Some)
             } else {
-                stream.flush().map(|_| None)
+                stream.flush().map(|()| None)
             };
             (result, stream.tcp().as_raw_fd())
         };
@@ -244,33 +246,30 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
             Ok((stream, _)) => stream,
             Err(error) => break Err(format!("the server stopped: {error}")),
         };
-        match read_request(&stream) {
-            Some((method, target, found, body)) => {
-                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-                let (path, query) = (path.to_string(), query.to_string());
-                let connection = store(&CONNECTIONS, stream);
-                let found = found
-                    .into_iter()
-                    .map(|(name, value)| (name, Value::str(&value)))
-                    .collect();
-                break Ok(Value::list(vec![
-                    Value::Number(connection as f64),
-                    Value::str(&method),
-                    Value::str(&path),
-                    Value::str(&query),
-                    record(found),
-                    Value::str(&String::from_utf8_lossy(&body)),
-                ]));
-            }
-            None => {
-                let mut stream = stream;
-                let _ = stream.write_all(BAD_REQUEST);
-            }
+        if let Some((method, target, found, body)) = read_request(&stream) {
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let (path, query) = (path.to_string(), query.to_string());
+            let connection = store(&CONNECTIONS, stream);
+            let found = found
+                .into_iter()
+                .map(|(name, value)| (name, Value::str(&value)))
+                .collect();
+            break Ok(Value::list(vec![
+                Value::Number(connection as f64),
+                Value::str(&method),
+                Value::str(&path),
+                Value::str(&query),
+                record(found),
+                Value::str(&String::from_utf8_lossy(&body)),
+            ]));
+        } else {
+            let mut stream = stream;
+            let _ = stream.write_all(BAD_REQUEST);
         }
     };
     LISTENERS
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(Default::default)
         .insert(server, listener);
     result
@@ -603,7 +602,7 @@ impl Hub {
                     open.heard(self, true);
                 }
                 Entry::Socket(open) if open.reader.pinged => {
-                    open.socket.shut(Some(&1001u16.to_be_bytes()), false)
+                    open.socket.shut(Some(&1001u16.to_be_bytes()), false);
                 }
                 Entry::Socket(mut open) => {
                     if open.socket.write(0x9, b"", false).is_err() {
@@ -800,6 +799,7 @@ fn shutdown_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         .clone()
 }
 
+#[must_use]
 pub fn is_shutdown() -> bool {
     shutdown_flag().load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -832,7 +832,7 @@ fn start_pool(
     let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, flag.clone());
     println!("listening on {scheme}://localhost:{port}");
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .saturating_mul(WORKERS_PER_CORE)
         .clamp(MIN_WORKERS, MAX_WORKERS);
     let (sender, receiver) = std::sync::mpsc::sync_channel::<Job>(workers.saturating_mul(2));

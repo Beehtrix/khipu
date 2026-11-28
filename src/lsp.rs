@@ -312,7 +312,7 @@ pub fn serve() {
             "textDocument/formatting" => Some(
                 documents
                     .get(&uri)
-                    .and_then(|document| document.formatted())
+                    .and_then(Document::formatted)
                     .unwrap_or(json!([])),
             ),
             "textDocument/completion" => {

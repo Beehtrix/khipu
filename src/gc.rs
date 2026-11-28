@@ -57,12 +57,13 @@ pub fn track(object: Tracked) {
     }
 }
 
+#[must_use]
 pub fn tracked() -> usize {
     HEAP.with(|heap| heap.borrow().objects.len())
 }
 
 fn address<T: ?Sized>(rc: &Rc<T>) -> usize {
-    Rc::as_ptr(rc) as *const u8 as usize
+    Rc::as_ptr(rc).cast::<u8>() as usize
 }
 
 impl Live {

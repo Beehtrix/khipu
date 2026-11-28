@@ -98,7 +98,9 @@ pub fn emit_chunk(args: &[Value]) -> Result<Value, String> {
     };
     STREAM_OUT.with(|out| {
         if let Some(stream) = out.borrow().as_ref() {
-            let mut stream = stream.lock().unwrap_or_else(|p| p.into_inner());
+            let mut stream = stream
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = stream.write_all(format!("{:x}\r\n{}\r\n", chunk.len(), chunk).as_bytes());
             let _ = stream.flush();
         }
@@ -128,9 +130,16 @@ pub(super) fn stream_headers(stream: &mut dyn Write, keep_alive: bool) {
     let _ = stream.flush();
 }
 
-pub(super) fn stream_response(stream: SharedStream, vm: &mut Vm, producer: Value, keep_alive: bool) {
+pub(super) fn stream_response(
+    stream: SharedStream,
+    vm: &mut Vm,
+    producer: Value,
+    keep_alive: bool,
+) {
     stream_headers(
-        &mut *stream.lock().unwrap_or_else(|p| p.into_inner()),
+        &mut *stream
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         keep_alive,
     );
     STREAM_OUT.with(|out| *out.borrow_mut() = Some(std::sync::Arc::clone(&stream)));
@@ -140,9 +149,12 @@ pub(super) fn stream_response(stream: SharedStream, vm: &mut Vm, producer: Value
         Ok(_) => {
             let _ = stream
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .write_all(b"0\r\n\r\n");
-            let _ = stream.lock().unwrap_or_else(|p| p.into_inner()).flush();
+            let _ = stream
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .flush();
         }
         Err(error) => {
             eprintln!("{}", crate::task::render(&error));
