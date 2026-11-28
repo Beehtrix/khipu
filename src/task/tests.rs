@@ -1,4 +1,26 @@
 use crate::testing::{boolean, error, error_within, number, string};
+use crate::value::Value;
+
+#[test]
+fn close_reports_each_wrong_argument_in_the_voice() {
+    let channel = super::channel(&[]).unwrap();
+    assert_eq!(
+        super::close(&[]).unwrap_err(),
+        "close expects a channel, or a websocket and an optional code and reason"
+    );
+    assert_eq!(
+        super::close(&[Value::Number(1.0)]).unwrap_err(),
+        "close needs a channel or a websocket, got number"
+    );
+    assert_eq!(
+        super::close(&[channel.clone(), Value::str("x")]).unwrap_err(),
+        "a close code must be a number, got string"
+    );
+    assert_eq!(
+        super::close(&[channel.clone(), Value::Number(1000.0), Value::Number(1.0)]).unwrap_err(),
+        "a close reason must be a string, got number"
+    );
+}
 
 #[test]
 fn a_closed_channel_drains_then_gives_none() {
