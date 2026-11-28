@@ -1354,7 +1354,7 @@ mod tests {
 
     #[test]
     fn flat_struct_kernels_reject_structs_that_escape() {
-        let program = "struct Point {\n    x: number,\n    y: number,\n}\nfn take(p: Point) -> number {\n    return p.x\n}\nfn escape(n: number) -> Point {\n    return Point { x: n, y: 1 }\n}\nfn in_list(n: number) -> number {\n    let xs = [Point { x: n, y: 1 }]\n    return xs[0].x\n}\nfn wrong_field(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    return p.nope\n}\nfn captured(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    let f = fn() -> number { return p.x }\n    return f()\n}\nfn non_kernel(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    let sink = fn(q: Point) -> number { return q.x }\n    return sink(p)\n}\nfn wrong_struct(n: number) -> number {\n    let p = Pair { a: n, b: n + 1 }\n    return take(p)\n}\nstruct Pair {\n    a: number,\n    b: number,\n}";
+        let program = "struct Point {\n    x: number,\n    y: number,\n}\nfn take(p: Point) -> number {\n    return p.x\n}\nfn escape(n: number) -> Point {\n    return Point { x: n, y: 1 }\n}\nfn in_list(n: number) -> number {\n    let xs = [Point { x: n, y: 1 }]\n    return xs[0].x\n}\nfn wrong_field(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    return p.nope\n}\nfn captured(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    let f = fn() -> number { return p.x }\n    return f()\n}\nfn non_kernel(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    let sink = fn(q: Point) -> number { return q.x }\n    return sink(p)\n}\nfn wrong_struct(n: number) -> number {\n    let p = Pair { a: n, b: n + 1 }\n    return take(p)\n}\nstruct Pair {\n    a: number,\n    b: number,\n}\nfn aliased(n: number) -> number {\n    let p = Point { x: n, y: 1 }\n    let q = p\n    q.x = 5\n    return p.x\n}\nfn written(p: Point) -> number {\n    p.x = 1\n    return p.x\n}\nfn handed_back(p: Point) -> Point {\n    return p\n}";
         let block = Parser::new(lex(program).unwrap()).parse_program().unwrap();
         let structs = crate::kernel::struct_layouts(&block);
         let sources = sources(program);
@@ -1365,6 +1365,9 @@ mod tests {
             "captured",
             "non_kernel",
             "wrong_struct",
+            "aliased",
+            "written",
+            "handed_back",
         ] {
             assert!(
                 group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {

@@ -1798,6 +1798,12 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn native_code_shares_a_struct_the_way_the_interpreter_does() {
+        let program = "struct P {\n    x: number,\n}\nfn f(n: number) -> number {\n    let p = P { x: n }\n    let q = p\n    q.x = 5\n    return p.x\n}\nfn set(p: P) -> number {\n    p.x = 7\n    return p.x\n}\nfn same(p: P) -> P {\n    return p\n}\nlet t = 0\nlet shared = P { x: 0 }\nlet other = shared\nfor i in range(200) {\n    t = t + f(1) + set(shared)\n    other = same(shared)\n}\nother.x = 9\n\"${t} ${shared.x}\"";
+        assert_eq!(string(program), "2400 9");
+    }
+
+    #[test]
     fn native_loops_grow_and_walk_lists_like_the_interpreter() {
         let program = "let xs = []\nfor i in range(100) {\n    push(xs, i * 2)\n}\nlet flags = []\nfor i in range(10) {\n    push(flags, i % 3 == 0)\n}\nflags[1] = true\nlet total = 0\nfor x in xs {\n    total = total + x\n}\nlet count = 0\nfor flag in flags {\n    if flag {\n        count = count + 1\n    }\n}\nlet live = [1]\nlet steps = 0\nfor x in live {\n    if x < 5 {\n        push(live, x + 1)\n    }\n    steps = steps + 1\n}\n\"${total} ${count} ${flags} ${steps} ${live}\"";
         assert_eq!(

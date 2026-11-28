@@ -550,6 +550,7 @@ struct Lowering<'a> {
     builtins: Builtins,
     outer: &'a Outer<'a>,
     owned: Vec<u32>,
+    fresh: Vec<u32>,
     struct_index: HashMap<String, usize>,
     struct_layouts: Vec<(Vec<String>, Vec<Kind>)>,
     layout_names: Vec<String>,
@@ -582,6 +583,7 @@ pub fn lower(
         builtins: outer.builtins,
         outer,
         owned: Vec::new(),
+        fresh: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
         layout_names: Vec::new(),
@@ -653,6 +655,7 @@ pub fn lower_loop(
         builtins: outer.builtins,
         outer,
         owned: Vec::new(),
+        fresh: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
         layout_names: Vec::new(),
@@ -920,16 +923,24 @@ impl Lowering<'_> {
                     }
                     let (layout_index, lowered) = self.struct_literal(struct_name, field_exprs)?;
                     let base = self.declare_struct(name, layout_index);
+                    self.fresh.push(base);
                     return Ok(vec![Stmt::MakeStruct(base, lowered)]);
                 }
                 let (value, kind) = self.expression(value)?;
+                if matches!(value, Expr::Struct(..)) {
+                    return unsupported("copying a struct variable");
+                }
                 if let Some(annotation) = annotation
                     && kind_of(Some(annotation), &self.kernel_layouts())? != kind
                 {
                     return unsupported("a variable whose annotation disagrees with its value");
                 }
                 let slot = match kind {
-                    Kind::Struct(index) => self.declare_struct(name, index as usize),
+                    Kind::Struct(index) => {
+                        let base = self.declare_struct(name, index as usize);
+                        self.fresh.push(base);
+                        base
+                    }
                     Kind::List(_) => return unsupported("copying a list variable"),
                     Kind::None => return unsupported("keeping the none a function returns"),
                     kind => self.declare(name, kind),
@@ -994,6 +1005,11 @@ impl Lowering<'_> {
                 let (value, kind) = self.expression(value)?;
                 if self.returns != Some(kind) {
                     return unsupported("a return value of another type");
+                }
+                if let Expr::Struct(base, _) = value
+                    && !self.fresh.contains(&base)
+                {
+                    return unsupported("returning a struct this function did not create");
                 }
                 Stmt::Return(value)
             }
@@ -1117,6 +1133,9 @@ impl Lowering<'_> {
                     .expect("struct base was validated above");
                 if is_record(&self.layout_names[def.layout as usize]) {
                     return unsupported("writing a field of a record");
+                }
+                if !self.fresh.contains(&base) {
+                    return unsupported("writing a field of a struct this function did not create");
                 }
                 let value = self.expression(value)?.0;
                 Stmt::SetField(base, offset, value)
