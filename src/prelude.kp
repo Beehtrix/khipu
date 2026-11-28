@@ -615,43 +615,63 @@ struct Response {
     headers: record,
     bytes: bytes?,
 
-    fn ok(self) -> bool {
+    fn ok(self) -> bool
+        example Response.text("hi").ok() == true
+    {
         return self.status >= 200 && self.status < 300
     }
 
-    fn json(self) -> any {
+    fn json(self) -> any
+        example (Request { method: "GET", path: "/", query: "", query_params: {}, headers: {}, body: "{\"a\": 1}", bytes: bytes([]) }).json().a == 1
+    {
         return json_parse#(self.body)
     }
 
-    fn text(body: string) -> Response {
+    fn text(body: string) -> Response
+        example Response.text("hi").status == 200
+    {
         return Response { status: 200, body: body, headers: { "content-type": "text/plain; charset=utf-8" } }
     }
 
-    fn html(body: string) -> Response {
+    fn html(body: string) -> Response
+        example Response.html("hi").status == 200
+    {
         return Response { status: 200, body: body, headers: { "content-type": "text/html; charset=utf-8" } }
     }
 
-    fn from_json(value: any) -> Response {
+    fn from_json(value: any) -> Response
+        example Response.from_json([1]).body == "[1]"
+    {
         return Response { status: 200, body: json_stringify#(value), headers: { "content-type": "application/json" } }
     }
 
-    fn file(path: string) -> Response {
+    fn file(path: string) -> Response
+        example Response.file("src/prelude.kp").status == 200
+    {
         return Response { status: 200, body: read_bytes#(path), headers: { "content-type": "application/octet-stream" } }
     }
 
-    fn stream(producer: any) -> any {
+    fn stream(producer: any) -> any
+        example Response.stream(fn(emit) {}).khipu_stream != none
+    {
         return { khipu_stream: producer }
     }
 
-    fn websocket(handler: any) -> any {
+    fn websocket(handler: any) -> any
+        example Response.websocket(fn(socket) {}).khipu_websocket != none
+    {
         return { khipu_websocket: handler }
     }
 
-    fn websocket_with(handler: any, options: record) -> any {
+    fn websocket_with(handler: any, options: record) -> any
+        example Response.websocket_with(fn(socket) {}, {}).khipu_options != none
+    {
         return { khipu_websocket: handler, khipu_options: options }
     }
 
-    fn error(status: number, message: string) -> Response {
+    fn error(status: number, message: string) -> Response
+        example Response.error(404, "no").status == 404
+    {
         return Response { status: status, body: message, headers: { "content-type": "text/plain; charset=utf-8" } }
     }
 }
@@ -665,15 +685,21 @@ struct Request {
     body: string,
     bytes: bytes,
 
-    fn json(self) -> any {
+    fn json(self) -> any
+        example (Request { method: "GET", path: "/", query: "", query_params: {}, headers: {}, body: "{\"a\": 1}", bytes: bytes([]) }).json().a == 1
+    {
         return json_parse#(self.body)
     }
 
-    fn is_websocket(self) -> bool {
+    fn is_websocket(self) -> bool
+        example (Request { method: "GET", path: "/", query: "", query_params: {}, headers: {}, body: "{}", bytes: bytes([]) }).is_websocket() == false
+    {
         return websocket_request#(self.method, self.headers)
     }
 
-    fn protocol(self, supported: list<string>) -> string? {
+    fn protocol(self, supported: list<string>) -> string?
+        example (Request { method: "GET", path: "/", query: "", query_params: {}, headers: {}, body: "{}", bytes: bytes([]) }).protocol(["chat"]) == none
+    {
         let offered = websocket_protocols#(self.headers)
         for name in supported {
             if offered.contains(name) {
@@ -684,7 +710,9 @@ struct Request {
     }
 }
 
-fn match_path(pattern: string, path: string) -> list<list<string>>? {
+fn match_path(pattern: string, path: string) -> list<list<string>>?
+    example (match_path("/users/:id", "/users/7") ?? [])[0][1] == "7"
+{
     let want = pattern.split("/")
     let got = path.split("/")
     if want.len() != got.len() {
@@ -709,44 +737,64 @@ struct Route {
 }
 
 struct Http {
-    fn request(method: string, url: string, body: string, headers: record) -> Response {
+    fn request(method: string, url: string, body: string, headers: record) -> Response
+        example Http.request != none
+    {
         let parts = fetch#(method, url, body, headers)
         return Response { status: parts[0], body: parts[1], headers: parts[2], bytes: parts[3] }
     }
 
-    fn get(url: string) -> Response {
+    fn get(url: string) -> Response
+        example Http.get != none
+    {
         return Http.request("GET", url, "", {})
     }
 
-    fn post(url: string, body: string) -> Response {
+    fn post(url: string, body: string) -> Response
+        example Http.post != none
+    {
         return Http.request("POST", url, body, {})
     }
 
-    fn post_json(url: string, value: any) -> Response {
+    fn post_json(url: string, value: any) -> Response
+        example Http.post_json != none
+    {
         return Http.request("POST", url, json_stringify#(value), { "content-type": "application/json" })
     }
 
-    fn websocket(url: string) -> channel {
+    fn websocket(url: string) -> channel
+        example Http.websocket != none
+    {
         return websocket_connect#(url, {})
     }
 
-    fn websocket_with(url: string, options: record) -> channel {
+    fn websocket_with(url: string, options: record) -> channel
+        example Http.websocket_with != none
+    {
         return websocket_connect#(url, options)
     }
 
-    fn serve(port: number, handler: fn(Request) -> Response) {
+    fn serve(port: number, handler: fn(Request) -> Response)
+        example Http.serve != none
+    {
         serve#(port, handler)
     }
 
-    fn serve_with(port: number, handler: fn(Request) -> Response, options: record) {
+    fn serve_with(port: number, handler: fn(Request) -> Response, options: record)
+        example Http.serve_with != none
+    {
         serve#(port, handler, options)
     }
 
-    fn serve_tls(port: number, cert_path: string, key_path: string, handler: fn(Request) -> Response) {
+    fn serve_tls(port: number, cert_path: string, key_path: string, handler: fn(Request) -> Response)
+        example Http.serve_tls != none
+    {
         serve_tls#(port, cert_path, key_path, handler)
     }
 
-    fn router(routes: list<Route>, not_found: any) -> fn(Request) -> Response {
+    fn router(routes: list<Route>, not_found: any) -> fn(Request) -> Response
+        example Http.router != none
+    {
         return fn(request: Request) -> Response {
             for route in routes {
                 if route.method != request.method && route.method != "*" {
