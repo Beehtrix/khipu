@@ -1233,3 +1233,6 @@ fn always_returns(block: &Block) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests;
