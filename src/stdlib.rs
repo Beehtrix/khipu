@@ -560,7 +560,7 @@ fn exit(args: &[Value]) -> Result<Value, String> {
 }
 
 fn contract(args: &[Value]) -> Result<Value, String> {
-    Err(text(&args[0], "contract")?.to_string())
+    Err(text(&args[0], "contract")?.clone())
 }
 
 #[cfg(test)]
