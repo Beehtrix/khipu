@@ -214,6 +214,7 @@ Always the last section. Nothing here is promised. Each phase builds on the one 
 The stable path. Khipu already checks types; the bet is that the interpreter should rarely run.
 
 - [ ] Whole-program typed AOT: extend the kernel IR from numbers and bools to records, structs, lists, strings and closures, so every function whose types the checker proves compiles to native code, with bytecode only for what stays dynamic
+  - Experiment 2 (experiments/2-typed-aot.md, 2026-11-28) got lists of numbers and bools with `push` and `for item in list`, number and bool globals, records read behind a field check and returned, and loops around all of them. Not done: strings (measured allocation-bound, not built), closures that escape, lists made inside a kernel and lists of lists, records as parameters, and compiling on proof instead of heat (measured, no gain, reverted).
 - [ ] Flat typed structs: a struct instance is plain memory with field offsets known at compile time, one load per field, no shape check; lists of structs can be laid out column-wise
 - [ ] 8-byte values: NaN-boxing or a tagged word instead of the 16-byte `Rc`/`RefCell` enum, with `UnsafeCell` where the compiler proves there is no aliasing
 - [ ] Ownership instead of refcounting: escape analysis in the kernel lowering puts values that never leave a function on the stack or a per-call arena; only escaping values pay for `Rc` and the cycle collector
