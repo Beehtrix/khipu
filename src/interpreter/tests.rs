@@ -152,6 +152,11 @@ fn reports_every_error_with_its_line() {
             "expected '}', got end of input",
         ),
         ("let x = [1, 2", 1, "expected ']', got end of input"),
+        (
+            "select {\n    x => 1\n}",
+            2,
+            "expected receive(channel) at the start of a select arm, got 'x'",
+        ),
         ("let x = 1.2.3", 1, "'1.2.3' is not a valid number"),
         ("let x = 1 @ 2", 1, "unexpected character '@'"),
         ("let s = \"\\q\"", 1, "unknown escape '\\q'"),
