@@ -18,6 +18,7 @@ impl Error {
         }
     }
 
+    #[must_use]
     pub fn render(&self, path: &str, source: &str) -> String {
         let module = self
             .file
@@ -72,6 +73,7 @@ fn quoted(message: &str) -> Option<&str> {
     Some(&after[..after.find('\'')?]).filter(|word| !word.is_empty())
 }
 
+#[must_use]
 pub fn underline(text: &str, message: &str) -> (usize, usize) {
     let chars: Vec<char> = text.chars().collect();
     let indent = chars.iter().take_while(|c| c.is_whitespace()).count();

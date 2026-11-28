@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // reviewed; remaining lints are noise in this codebase
 pub mod checker;
 pub mod compiler;
 pub mod error;

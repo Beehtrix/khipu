@@ -83,6 +83,7 @@ impl Vm {
         self.methods = Rc::new(methods);
     }
 
+    #[must_use]
     pub fn methods(&self) -> Methods {
         Rc::clone(&self.methods)
     }
@@ -424,7 +425,7 @@ impl Vm {
                 ip += 1;
                 match op_code {
                     Code::Constant(index) => {
-                        self.stack.push(proto.constants[index as usize].clone())
+                        self.stack.push(proto.constants[index as usize].clone());
                     }
                     Code::None => self.stack.push(Value::None),
                     Code::True => self.stack.push(Value::Bool(true)),
@@ -495,7 +496,7 @@ impl Vm {
                                 ));
                             }
                             Some(Value::Function(_) | Value::Native(_)) => {
-                                crate::native::invalidate()
+                                crate::native::invalidate();
                             }
                             Some(_) => {}
                         }
@@ -514,18 +515,18 @@ impl Vm {
                     }
                     Code::Add => numbers!(Op::Add, |x, y| Value::Number(x + y)),
                     Code::AddConst(index) => {
-                        numbers_const!(Op::Add, |x, y| Value::Number(x + y), index)
+                        numbers_const!(Op::Add, |x, y| Value::Number(x + y), index);
                     }
                     Code::SubConst(index) => {
-                        numbers_const!(Op::Sub, |x, y| Value::Number(x - y), index)
+                        numbers_const!(Op::Sub, |x, y| Value::Number(x - y), index);
                     }
                     Code::UpdateLocal(slot, op) => {
                         let value = self.stack.pop().expect("value");
-                        update!(&mut self.stack[base + slot as usize], op, value)
+                        update!(&mut self.stack[base + slot as usize], op, value);
                     }
                     Code::UpdateLocalConst(slot, op, c) => {
                         let value = proto.constants[c as usize].clone();
-                        update!(&mut self.stack[base + slot as usize], op, value)
+                        update!(&mut self.stack[base + slot as usize], op, value);
                     }
                     Code::UpdateGlobal(slot, op) | Code::UpdateGlobalConst(slot, op, _) => {
                         let value = match op_code_constant(&op_code) {
@@ -540,25 +541,25 @@ impl Vm {
                                 "'{name}' is not defined, use 'let {name} = ...' first"
                             ));
                         };
-                        update!(place, op, value)
+                        update!(place, op, value);
                     }
                     Code::JumpUnlessLessConst(c, target) => {
-                        jump_unless_const!(Op::Less, |x, y| x < y, c, target)
+                        jump_unless_const!(Op::Less, |x, y| x < y, c, target);
                     }
                     Code::JumpUnlessLessEqualConst(c, target) => {
-                        jump_unless_const!(Op::LessEqual, |x, y| x <= y, c, target)
+                        jump_unless_const!(Op::LessEqual, |x, y| x <= y, c, target);
                     }
                     Code::JumpUnlessGreaterConst(c, target) => {
-                        jump_unless_const!(Op::Greater, |x, y| x > y, c, target)
+                        jump_unless_const!(Op::Greater, |x, y| x > y, c, target);
                     }
                     Code::JumpUnlessGreaterEqualConst(c, target) => {
-                        jump_unless_const!(Op::GreaterEqual, |x, y| x >= y, c, target)
+                        jump_unless_const!(Op::GreaterEqual, |x, y| x >= y, c, target);
                     }
                     Code::JumpUnlessEqualConst(c, target) => {
-                        jump_unless_const!(Op::Equal, |x, y| x == y, c, target)
+                        jump_unless_const!(Op::Equal, |x, y| x == y, c, target);
                     }
                     Code::JumpUnlessNotEqualConst(c, target) => {
-                        jump_unless_const!(Op::NotEqual, |x, y| x != y, c, target)
+                        jump_unless_const!(Op::NotEqual, |x, y| x != y, c, target);
                     }
                     Code::CallGlobal(slot, argc) => {
                         let argc = argc as usize;
@@ -638,21 +639,21 @@ impl Vm {
                                 }
                             }
                         }
-                        ip = target as usize
+                        ip = target as usize;
                     }
                     Code::JumpUnlessLess(target) => jump_unless!(Op::Less, |x, y| x < y, target),
                     Code::JumpUnlessLessEqual(target) => {
-                        jump_unless!(Op::LessEqual, |x, y| x <= y, target)
+                        jump_unless!(Op::LessEqual, |x, y| x <= y, target);
                     }
                     Code::JumpUnlessGreater(target) => {
-                        jump_unless!(Op::Greater, |x, y| x > y, target)
+                        jump_unless!(Op::Greater, |x, y| x > y, target);
                     }
                     Code::JumpUnlessGreaterEqual(target) => {
-                        jump_unless!(Op::GreaterEqual, |x, y| x >= y, target)
+                        jump_unless!(Op::GreaterEqual, |x, y| x >= y, target);
                     }
                     Code::JumpUnlessEqual(target) => jump_unless!(Op::Equal, |x, y| x == y, target),
                     Code::JumpUnlessNotEqual(target) => {
-                        jump_unless!(Op::NotEqual, |x, y| x != y, target)
+                        jump_unless!(Op::NotEqual, |x, y| x != y, target);
                     }
                     Code::JumpIfFalse(target, check) => {
                         match self.stack.pop().expect("condition") {
@@ -712,7 +713,7 @@ impl Vm {
                     }
                     Code::Call(argc) => {
                         let argc = argc as usize;
-                        call_at!(self.stack.len() - argc - 1, argc)
+                        call_at!(self.stack.len() - argc - 1, argc);
                     }
                     Code::Invoke(name, argc) => {
                         let Value::Str(name) = &proto.constants[name as usize] else {
@@ -744,24 +745,21 @@ impl Vm {
                                 let field = proto.caches[ip - 1]
                                     .position(&instance.def.fields, name)
                                     .and_then(|at| instance.field(at));
-                                match field {
-                                    Some(value) => {
-                                        self.stack[target_at] = value;
-                                        call_at!(target_at, argc)
-                                    }
-                                    None => fail!(format!(
-                                        "{} has no method '{name}'",
-                                        instance.def.name
-                                    )),
+                                if let Some(value) = field {
+                                    self.stack[target_at] = value;
+                                    call_at!(target_at, argc);
+                                } else {
+                                    fail!(format!("{} has no method '{name}'", instance.def.name))
                                 }
                             }
                             Value::StructDef(def) => {
-                                match def.methods.iter().find(|(method, _)| **method == ***name) {
-                                    Some((_, method)) => {
-                                        self.stack[target_at] = method.clone();
-                                        call_at!(target_at, argc)
-                                    }
-                                    None => fail!(format!("{} has no method '{name}'", def.name)),
+                                if let Some((_, method)) =
+                                    def.methods.iter().find(|(method, _)| **method == ***name)
+                                {
+                                    self.stack[target_at] = method.clone();
+                                    call_at!(target_at, argc);
+                                } else {
+                                    fail!(format!("{} has no method '{name}'", def.name))
                                 }
                             }
                             Value::EnumDef(def) => {
@@ -789,7 +787,7 @@ impl Vm {
                                 match get_field(record, name, &proto.caches[ip - 1]) {
                                     Ok(value) => {
                                         self.stack[target_at] = value;
-                                        call_at!(target_at, argc)
+                                        call_at!(target_at, argc);
                                     }
                                     Err(message) => fail!(message),
                                 }
@@ -853,12 +851,15 @@ impl Vm {
                         let mut captures = Vec::with_capacity(inner.captures.len());
                         for capture in &inner.captures {
                             match *capture {
-                                Capture::Local(slot) => match &self.stack[base + slot as usize] {
-                                    Value::Cell(cell) => captures.push(Rc::clone(cell)),
-                                    _ => fail!("internal error: captured variable is not a cell"),
-                                },
+                                Capture::Local(slot) => {
+                                    if let Value::Cell(cell) = &self.stack[base + slot as usize] {
+                                        captures.push(Rc::clone(cell))
+                                    } else {
+                                        fail!("internal error: captured variable is not a cell")
+                                    }
+                                }
                                 Capture::Outer(outer) => {
-                                    captures.push(Rc::clone(&closure.captures[outer as usize]))
+                                    captures.push(Rc::clone(&closure.captures[outer as usize]));
                                 }
                             }
                         }
@@ -942,12 +943,12 @@ impl Vm {
                                 }
                             }
                             Value::Instance(instance) => {
-                                match proto.caches[ip - 1].position(&instance.def.fields, name) {
-                                    Some(at) => instance.set(at, value),
-                                    None => fail!(format!(
-                                        "{} has no field '{name}'",
-                                        instance.def.name
-                                    )),
+                                if let Some(at) =
+                                    proto.caches[ip - 1].position(&instance.def.fields, name)
+                                {
+                                    instance.set(at, value)
+                                } else {
+                                    fail!(format!("{} has no field '{name}'", instance.def.name))
                                 }
                             }
                             other => fail!(format!(
@@ -985,7 +986,7 @@ impl Vm {
                         for field in def.fields.iter() {
                             match names.iter().position(|name| name == field) {
                                 Some(at) => {
-                                    fields.push(std::mem::replace(&mut given[at], Value::None))
+                                    fields.push(std::mem::replace(&mut given[at], Value::None));
                                 }
                                 None if def.optional.contains(field) => fields.push(Value::None),
                                 None => fail!(format!("{} is missing field '{field}'", def.name)),
@@ -1096,9 +1097,10 @@ impl Vm {
                         let Value::Number(count) = self.stack[at + 1] else {
                             fail!("internal error: loop counter is not a number");
                         };
-                        let next = match &self.stack[at] {
-                            Value::List(items) => items.borrow().get(count as usize),
-                            _ => fail!("internal error: loop items are not a list"),
+                        let next = if let Value::List(items) = &self.stack[at] {
+                            items.borrow().get(count as usize)
+                        } else {
+                            fail!("internal error: loop items are not a list")
                         };
                         match next {
                             Some(item) => {
@@ -1177,7 +1179,7 @@ impl Vm {
                     }
                     Code::UpdateLocalWithLocal(slot, from, op) => {
                         let value = self.stack[base + from as usize].clone();
-                        update!(&mut self.stack[base + slot as usize], op, value)
+                        update!(&mut self.stack[base + slot as usize], op, value);
                     }
                     Code::UpdateGlobalWithGlobal(slot, from, op) => {
                         let mut globals = closure.globals.borrow_mut();
@@ -1191,7 +1193,7 @@ impl Vm {
                                 "'{name}' is not defined, use 'let {name} = ...' first"
                             ));
                         };
-                        update!(place, op, value)
+                        update!(place, op, value);
                     }
                     Code::PopJump(count, target) => {
                         let len = self.stack.len();
@@ -1211,7 +1213,7 @@ impl Vm {
                                 }
                             }
                         }
-                        ip = target as usize
+                        ip = target as usize;
                     }
                     Code::GetLocalField(slot, name) | Code::GetGlobalField(slot, name) => {
                         let Value::Str(name) = &proto.constants[name as usize] else {
@@ -1219,13 +1221,17 @@ impl Vm {
                         };
                         let target = match op_code {
                             Code::GetLocalField(..) => self.stack[base + slot as usize].clone(),
-                            _ => match &closure.globals.borrow().values[slot as usize] {
-                                Some(value) => value.clone(),
-                                None => fail!(format!(
-                                    "'{}' is not defined",
-                                    closure.globals.borrow().names[slot as usize]
-                                )),
-                            },
+                            _ => {
+                                if let Some(value) = &closure.globals.borrow().values[slot as usize]
+                                {
+                                    value.clone()
+                                } else {
+                                    fail!(format!(
+                                        "'{}' is not defined",
+                                        closure.globals.borrow().names[slot as usize]
+                                    ))
+                                }
+                            }
                         };
                         match field_of(&target, name, &proto.caches[ip - 1]) {
                             Ok(value) => self.stack.push(value),
@@ -1364,9 +1370,10 @@ impl Vm {
                             fail!("internal error: module is not a record");
                         };
                         let found = module.borrow().get(name);
-                        match found {
-                            Some(value) => self.stack.push(value),
-                            None => fail!(format!("{path} has no '{name}'")),
+                        if let Some(value) = found {
+                            self.stack.push(value)
+                        } else {
+                            fail!(format!("{path} has no '{name}'"))
                         }
                     }
                 }

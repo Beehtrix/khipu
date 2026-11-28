@@ -94,7 +94,7 @@ fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
     table
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(id, item);
     id
@@ -103,7 +103,7 @@ fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
 fn take<T>(table: &Mutex<Option<HashMap<u64, T>>>, id: u64) -> Option<T> {
     table
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_mut()?
         .remove(&id)
 }
@@ -163,7 +163,7 @@ pub fn fetch(args: &[Value]) -> Result<Value, String> {
         .read_to_vec()
         .map_err(|error| format!("cannot read the reply from {url}: {error}"))?;
     Ok(Value::list(vec![
-        Value::Number(status as f64),
+        Value::Number(f64::from(status)),
         Value::str(&String::from_utf8_lossy(&raw)),
         record(found),
         Value::Bytes(Rc::new(raw)),
@@ -432,7 +432,9 @@ impl Stream for rustls::StreamOwned<rustls::ServerConnection, Patient> {
 }
 
 fn lock<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|p| p.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn send_all(stream: &SharedStream, bytes: &[u8], timeout: Duration) -> std::io::Result<()> {
@@ -444,7 +446,7 @@ fn send_all(stream: &SharedStream, bytes: &[u8], timeout: Duration) -> std::io::
             let result = if sent < bytes.len() {
                 stream.write(&bytes[sent..]).map(Some)
             } else {
-                stream.flush().map(|_| None)
+                stream.flush().map(|()| None)
             };
             (result, stream.tcp().as_raw_fd())
         };
@@ -525,33 +527,30 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
             Ok((stream, _)) => stream,
             Err(error) => break Err(format!("the server stopped: {error}")),
         };
-        match read_request(&stream) {
-            Some((method, target, found, body)) => {
-                let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-                let (path, query) = (path.to_string(), query.to_string());
-                let connection = store(&CONNECTIONS, stream);
-                let found = found
-                    .into_iter()
-                    .map(|(name, value)| (name, Value::str(&value)))
-                    .collect();
-                break Ok(Value::list(vec![
-                    Value::Number(connection as f64),
-                    Value::str(&method),
-                    Value::str(&path),
-                    Value::str(&query),
-                    record(found),
-                    Value::str(&String::from_utf8_lossy(&body)),
-                ]));
-            }
-            None => {
-                let mut stream = stream;
-                let _ = stream.write_all(BAD_REQUEST);
-            }
+        if let Some((method, target, found, body)) = read_request(&stream) {
+            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let (path, query) = (path.to_string(), query.to_string());
+            let connection = store(&CONNECTIONS, stream);
+            let found = found
+                .into_iter()
+                .map(|(name, value)| (name, Value::str(&value)))
+                .collect();
+            break Ok(Value::list(vec![
+                Value::Number(connection as f64),
+                Value::str(&method),
+                Value::str(&path),
+                Value::str(&query),
+                record(found),
+                Value::str(&String::from_utf8_lossy(&body)),
+            ]));
+        } else {
+            let mut stream = stream;
+            let _ = stream.write_all(BAD_REQUEST);
         }
     };
     LISTENERS
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(Default::default)
         .insert(server, listener);
     result
@@ -655,7 +654,9 @@ pub fn emit_chunk(args: &[Value]) -> Result<Value, String> {
     };
     STREAM_OUT.with(|out| {
         if let Some(stream) = out.borrow().as_ref() {
-            let mut stream = stream.lock().unwrap_or_else(|p| p.into_inner());
+            let mut stream = stream
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = stream.write_all(format!("{:x}\r\n{}\r\n", chunk.len(), chunk).as_bytes());
             let _ = stream.flush();
         }
@@ -687,7 +688,9 @@ fn stream_headers(stream: &mut dyn Write, keep_alive: bool) {
 
 fn stream_response(stream: SharedStream, vm: &mut Vm, producer: Value, keep_alive: bool) {
     stream_headers(
-        &mut *stream.lock().unwrap_or_else(|p| p.into_inner()),
+        &mut *stream
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         keep_alive,
     );
     STREAM_OUT.with(|out| *out.borrow_mut() = Some(std::sync::Arc::clone(&stream)));
@@ -697,9 +700,12 @@ fn stream_response(stream: SharedStream, vm: &mut Vm, producer: Value, keep_aliv
         Ok(_) => {
             let _ = stream
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .write_all(b"0\r\n\r\n");
-            let _ = stream.lock().unwrap_or_else(|p| p.into_inner()).flush();
+            let _ = stream
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .flush();
         }
         Err(error) => {
             eprintln!("{}", crate::task::render(&error));
@@ -1197,7 +1203,7 @@ fn websocket(
         let mut out = lock(&stream);
         if out
             .write_all(head.as_bytes())
-            .and_then(|_| out.flush())
+            .and_then(|()| out.flush())
             .is_err()
         {
             return;
@@ -1375,7 +1381,7 @@ pub fn websocket_connect(args: &[Value]) -> Result<Value, String> {
     ));
     stream
         .write_all(request.as_bytes())
-        .and_then(|_| stream.flush())
+        .and_then(|()| stream.flush())
         .map_err(failed)?;
     let mut buf = Vec::new();
     let mut scratch = [0u8; 4096];
@@ -1403,10 +1409,10 @@ pub fn websocket_connect(args: &[Value]) -> Result<Value, String> {
     let accepted = answered
         .iter()
         .any(|(name, value)| name == "sec-websocket-accept" && *value == accept_key(&key));
-    if !status
+    if status
         .split_whitespace()
         .nth(1)
-        .is_some_and(|code| code == "101")
+        .is_none_or(|code| code != "101")
         || !accepted
     {
         return Err(format!("{url} did not accept the websocket: {status}"));
@@ -1530,6 +1536,7 @@ fn shutdown_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         .clone()
 }
 
+#[must_use]
 pub fn is_shutdown() -> bool {
     shutdown_flag().load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -1572,18 +1579,15 @@ fn percent_decode(text: &str) -> String {
                         _ => None,
                     }
                 };
-                match (
+                if let (Some(hi), Some(lo)) = (
                     bytes.get(at + 1).and_then(|h| hex(*h)),
                     bytes.get(at + 2).and_then(|h| hex(*h)),
                 ) {
-                    (Some(hi), Some(lo)) => {
-                        out.push(hi * 16 + lo);
-                        at += 3;
-                    }
-                    _ => {
-                        out.push(bytes[at]);
-                        at += 1;
-                    }
+                    out.push(hi * 16 + lo);
+                    at += 3;
+                } else {
+                    out.push(bytes[at]);
+                    at += 1;
                 }
             }
             byte => {
@@ -1996,7 +2000,7 @@ impl Hub {
                     open.heard(self, true);
                 }
                 Entry::Socket(open) if open.reader.pinged => {
-                    open.socket.shut(Some(&1001u16.to_be_bytes()), false)
+                    open.socket.shut(Some(&1001u16.to_be_bytes()), false);
                 }
                 Entry::Socket(mut open) => {
                     if open.socket.write(0x9, b"", false).is_err() {
@@ -2194,7 +2198,7 @@ fn start_pool(
     let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, flag.clone());
     println!("listening on {scheme}://localhost:{port}");
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .saturating_mul(WORKERS_PER_CORE)
         .clamp(MIN_WORKERS, MAX_WORKERS);
     let (sender, receiver) = std::sync::mpsc::sync_channel::<Job>(workers.saturating_mul(2));
@@ -2435,7 +2439,7 @@ mod tests {
         assert!(read_request_bytes(&long_line).is_none());
 
         let mut many = b"GET / HTTP/1.1\r\n".to_vec();
-        for index in 0..MAX_HEADERS + 1 {
+        for index in 0..=MAX_HEADERS {
             many.extend_from_slice(format!("X-H{index}: v\r\n").as_bytes());
         }
         many.extend_from_slice(b"\r\n");
@@ -2829,7 +2833,7 @@ mod tests {
         assert_eq!(server_frame(&mut client), (0x88, vec![0x03, 0xe8]));
         let mut rest = Vec::new();
         client.read_to_end(&mut rest).unwrap();
-        assert!(rest.is_empty());
+        assert_eq!(rest, [] as [u8; 0]);
         assert_eq!(
             open.socket.send(&Value::str("late")).unwrap_err(),
             "cannot send on a closed websocket"

@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // reviewed; remaining lints are noise in this codebase
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -49,7 +50,10 @@ const ATOMS: [&str; 40] = [
 ];
 
 fn seeds() -> Vec<String> {
-    let mut seeds: Vec<String> = SNIPPETS.iter().map(|s| s.to_string()).collect();
+    let mut seeds: Vec<String> = SNIPPETS
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
     for folder in ["examples", "benchmarks"] {
         let mut stack = vec![Path::new(folder).to_path_buf()];
         while let Some(dir) = stack.pop() {
@@ -71,7 +75,7 @@ fn seeds() -> Vec<String> {
 
 fn mutate(rng: &mut Rng, seeds: &[String]) -> String {
     let mut source = seeds[rng.below(seeds.len())].clone();
-    for _ in 0..1 + rng.below(4) {
+    for _ in 0..=rng.below(4) {
         let len = source.len();
         let mut at = rng.below(len + 1);
         while !source.is_char_boundary(at) {

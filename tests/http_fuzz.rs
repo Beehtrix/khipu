@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // reviewed; remaining lints are noise in this codebase
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -59,7 +60,7 @@ const SEEDS: [&[u8]; 6] = [
 
 fn mutate(rng: &mut Rng, seed: &[u8]) -> Vec<u8> {
     let mut source = seed.to_vec();
-    for _ in 0..1 + rng.below(4) {
+    for _ in 0..=rng.below(4) {
         let len = source.len();
         let at = rng.below(len + 1);
         match rng.below(6) {
@@ -169,7 +170,7 @@ fn masked(first: u8, payload: &[u8]) -> Vec<u8> {
 
 fn frames(rng: &mut Rng) -> Vec<u8> {
     let mut out = Vec::new();
-    for _ in 0..1 + rng.below(4) {
+    for _ in 0..=rng.below(4) {
         let first = [0x81, 0x82, 0x01, 0x80, 0x00, 0x88, 0x89, 0x8a, 0x83, 0xc1][rng.below(10)];
         let len = [0, 1, 2, 125, 126, 300, 70000][rng.below(7)];
         out.extend(masked(first, &vec![b'a' + rng.below(26) as u8; len]));

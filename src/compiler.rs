@@ -17,6 +17,7 @@ pub enum Check {
 }
 
 impl Check {
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Check::If => "if",

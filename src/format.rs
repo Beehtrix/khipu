@@ -132,6 +132,7 @@ fn roles(tokens: &[Token], spans: &[(usize, usize)]) -> Vec<Role> {
     roles
 }
 
+#[must_use]
 pub fn tokens_text(tokens: &[Token]) -> String {
     let spans: Vec<(usize, usize)> = (0..tokens.len()).map(|at| (2 * at, 2 * at + 1)).collect();
     let roles = roles(tokens, &spans);
@@ -143,7 +144,7 @@ pub fn tokens_text(tokens: &[Token]) -> String {
         match token {
             Token::Ident(name) => out.push_str(name),
             Token::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => {
-                out.push_str(&(*n as i64).to_string())
+                out.push_str(&(*n as i64).to_string());
             }
             Token::Number(n) => out.push_str(&n.to_string()),
             Token::Str(text) => out.push_str(&format!("{text:?}")),
@@ -182,7 +183,10 @@ fn join(tokens: &[Token], spans: &[(usize, usize)], chars: &[char]) -> String {
 }
 
 fn spaced(prev: &Token, prev_role: Role, next: &Token, next_role: Role) -> bool {
-    use Token::*;
+    use Token::{
+        Colon, Comma, Dot, Fn, Ident, LeftBrace, LeftBracket, LeftParen, Question, QuestionDot,
+        RightBrace, RightBracket, RightParen, Str,
+    };
     if matches!(prev_role, Role::Unary | Role::GenericOpen)
         || matches!(next_role, Role::GenericOpen | Role::GenericClose)
     {

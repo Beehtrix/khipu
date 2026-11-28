@@ -19,6 +19,7 @@ pub struct Record {
 }
 
 impl Record {
+    #[must_use]
     pub fn from_fields(fields: Fields) -> Record {
         let (names, values): (Vec<Rc<str>>, Vec<Value>) = fields.into_iter().unzip();
         Record {
@@ -27,18 +28,22 @@ impl Record {
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.values.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
 
+    #[must_use]
     pub fn position(&self, name: &str) -> Option<usize> {
         self.shape.iter().position(|field| &**field == name)
     }
 
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<Value> {
         self.values.get(self.position(name)?).cloned()
     }
@@ -80,6 +85,7 @@ impl Default for List {
 }
 
 impl List {
+    #[must_use]
     pub fn from_values(values: Vec<Value>) -> List {
         if values.iter().all(|v| matches!(v, Value::Number(_))) {
             return List::Numbers(
@@ -100,6 +106,7 @@ impl List {
         List::Values(values)
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         match self {
             List::Values(items) => items.len(),
@@ -109,10 +116,12 @@ impl List {
         }
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
+    #[must_use]
     pub fn get(&self, at: usize) -> Option<Value> {
         match self {
             List::Values(items) => items.get(at).cloned(),
@@ -128,6 +137,7 @@ impl List {
         (0..self.len()).map(move |at| self.get(at).unwrap_or(Value::None))
     }
 
+    #[must_use]
     pub fn to_vec(&self) -> Vec<Value> {
         self.iter().collect()
     }
@@ -196,6 +206,7 @@ impl List {
         }
     }
 
+    #[must_use]
     pub fn numbers(&self) -> Option<Vec<f64>> {
         match self {
             List::Numbers(items) => Some(items.clone()),
@@ -252,6 +263,7 @@ struct Lazy {
 }
 
 impl Instance {
+    #[must_use]
     pub fn new(def: Rc<StructDef>, fields: Vec<Value>) -> Instance {
         Instance {
             def,
@@ -260,6 +272,7 @@ impl Instance {
         }
     }
 
+    #[must_use]
     pub fn lazy(def: Rc<StructDef>, make: Make) -> Instance {
         let count = def.fields.len();
         if count > 64 {
@@ -353,6 +366,7 @@ pub struct Globals {
 pub type GlobalStore = Rc<RefCell<Globals>>;
 
 impl Globals {
+    #[must_use]
     pub fn store(self) -> GlobalStore {
         let store = Rc::new(RefCell::new(self));
         gc::track(Tracked::Globals(Rc::downgrade(&store)));
@@ -361,16 +375,19 @@ impl Globals {
 }
 
 impl Value {
+    #[must_use]
     pub fn record(fields: Fields) -> Value {
         Value::shaped(Record::from_fields(fields))
     }
 
+    #[must_use]
     pub fn shaped(record: Record) -> Value {
         let record = Rc::new(RefCell::new(record));
         gc::track(Tracked::Record(Rc::downgrade(&record)));
         Value::Record(record)
     }
 
+    #[must_use]
     pub fn closure(closure: Closure) -> Value {
         let closure = Rc::new(closure);
         gc::track(Tracked::Closure(Rc::downgrade(&closure)));
@@ -383,34 +400,40 @@ impl Value {
         Value::Instance(instance)
     }
 
+    #[must_use]
     pub fn enumeration(value: EnumValue) -> Value {
         let value = Rc::new(value);
         gc::track(Tracked::Enum(Rc::downgrade(&value)));
         Value::Enum(value)
     }
 
+    #[must_use]
     pub fn struct_def(def: StructDef) -> Value {
         let def = Rc::new(def);
         gc::track(Tracked::Struct(Rc::downgrade(&def)));
         Value::StructDef(def)
     }
 
+    #[must_use]
     pub fn cell(value: Value) -> Cell {
         let cell = Rc::new(RefCell::new(value));
         gc::track(Tracked::Cell(Rc::downgrade(&cell)));
         cell
     }
 
+    #[must_use]
     pub fn range(start: i64, end: i64) -> Value {
         Value::from_list(List::Range(start, end))
     }
 
+    #[must_use]
     pub fn from_list(list: List) -> Value {
         let list = Rc::new(RefCell::new(list));
         gc::track(Tracked::List(Rc::downgrade(&list)));
         Value::List(list)
     }
 
+    #[must_use]
     pub fn type_name(&self) -> &'static str {
         match self {
             Value::Number(_) => "number",
@@ -430,10 +453,12 @@ impl Value {
         }
     }
 
+    #[must_use]
     pub fn list(items: Vec<Value>) -> Value {
         Value::from_list(List::from_values(items))
     }
 
+    #[must_use]
     pub fn str(text: &str) -> Value {
         Value::Str(Rc::new(text.to_string()))
     }
@@ -472,9 +497,9 @@ impl Drop for Showing {
 
 fn address_of(value: &Value) -> Option<usize> {
     Some(match value {
-        Value::List(rc) => Rc::as_ptr(rc) as *const u8 as usize,
-        Value::Record(rc) => Rc::as_ptr(rc) as *const u8 as usize,
-        Value::Instance(rc) => Rc::as_ptr(rc) as *const u8 as usize,
+        Value::List(rc) => Rc::as_ptr(rc).cast::<u8>() as usize,
+        Value::Record(rc) => Rc::as_ptr(rc).cast::<u8>() as usize,
+        Value::Instance(rc) => Rc::as_ptr(rc).cast::<u8>() as usize,
         _ => return None,
     })
 }
@@ -493,6 +518,7 @@ pub fn compare_equal(a: &Value, b: &Value) -> Result<Option<bool>, String> {
 pub struct Nesting;
 
 impl Nesting {
+    #[must_use]
     pub fn enter() -> Option<Nesting> {
         let depth = DEPTH.get();
         if depth >= MAX_DEPTH {
@@ -608,6 +634,7 @@ pub fn write_number(out: &mut impl fmt::Write, n: f64) -> fmt::Result {
     out.write_str(std::str::from_utf8(&digits[at..]).expect("digits are ASCII"))
 }
 
+#[must_use]
 pub fn equal(a: &Value, b: &Value) -> Option<bool> {
     let _guard = Nesting::enter()?;
     match (a, b) {
@@ -708,6 +735,7 @@ fn mismatch(op: Op, a: &Value, b: &Value) -> String {
     )
 }
 
+#[must_use]
 pub fn symbol(op: Op) -> &'static str {
     match op {
         Op::Add => "+",

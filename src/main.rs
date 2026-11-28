@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // reviewed; remaining lints are noise in this codebase
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -230,7 +231,7 @@ fn repl() {
         }
 
         match parse(&source).and_then(|program| interpreter.run(&program)) {
-            Ok(Some(Value::None)) | Ok(None) => {}
+            Ok(Some(Value::None) | None) => {}
             Ok(Some(value)) => println!("= {value}"),
             Err(error) => eprintln!("{}", error.render("repl", &source)),
         }

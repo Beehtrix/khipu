@@ -367,7 +367,7 @@ thread_local! {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |time| time.as_nanos() as u64);
-        let here = &nanos as *const u64 as u64;
+        let here = &raw const nanos as u64;
         (nanos ^ here.rotate_left(32)) | 1
     });
 }
@@ -463,7 +463,7 @@ fn write_file(args: &[Value]) -> Result<Value, String> {
     let path = text(&args[0], "File.write")?;
     let contents = text(&args[1], "File.write")?;
     std::fs::write(path.as_str(), contents.as_bytes())
-        .map(|_| Value::None)
+        .map(|()| Value::None)
         .map_err(|error| failed("write", &path, error))
 }
 
@@ -476,7 +476,7 @@ fn write_bytes(args: &[Value]) -> Result<Value, String> {
         ));
     };
     std::fs::write(path.as_str(), contents.as_slice())
-        .map(|_| Value::None)
+        .map(|()| Value::None)
         .map_err(|error| failed("write", &path, error))
 }
 
@@ -510,7 +510,7 @@ fn append_file(args: &[Value]) -> Result<Value, String> {
         .append(true)
         .open(path.as_str())
         .and_then(|mut file| file.write_all(contents.as_bytes()))
-        .map(|_| Value::None)
+        .map(|()| Value::None)
         .map_err(|error| failed("append to", &path, error))
 }
 
@@ -522,7 +522,7 @@ fn file_exists(args: &[Value]) -> Result<Value, String> {
 fn delete_file(args: &[Value]) -> Result<Value, String> {
     let path = text(&args[0], "File.delete")?;
     std::fs::remove_file(path.as_str())
-        .map(|_| Value::None)
+        .map(|()| Value::None)
         .map_err(|error| failed("delete", &path, error))
 }
 
@@ -530,7 +530,7 @@ fn list_dir(args: &[Value]) -> Result<Value, String> {
     let path = text(&args[0], "File.list")?;
     let entries = std::fs::read_dir(path.as_str()).map_err(|error| failed("list", &path, error))?;
     let mut names: Vec<String> = entries
-        .filter_map(|entry| entry.ok())
+        .filter_map(std::result::Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();

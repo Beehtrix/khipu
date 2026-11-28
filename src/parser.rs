@@ -178,6 +178,7 @@ pub struct Parser {
 const MAX_NESTING: usize = 200;
 
 impl Parser {
+    #[must_use]
     pub fn new(tokens: Vec<(Token, usize)>) -> Self {
         Parser {
             tokens,
@@ -300,7 +301,7 @@ impl Parser {
                     );
                 }
                 match self.peek() {
-                    None | Some(Token::Newline) | Some(Token::RightBrace) => Ok(Stmt::Return(None)),
+                    None | Some(Token::Newline | Token::RightBrace) => Ok(Stmt::Return(None)),
                     _ => Ok(Stmt::Return(Some(self.expression()?))),
                 }
             }
@@ -365,7 +366,7 @@ impl Parser {
                     None => Err(self.error("expected a file path like \"math.kp\"".to_string())),
                 }
             }
-            Some(Token::Break) | Some(Token::Continue) => {
+            Some(Token::Break | Token::Continue) => {
                 let stmt = match self.advance() {
                     Some(Token::Break) => Stmt::Break,
                     _ => Stmt::Continue,
@@ -1150,7 +1151,7 @@ impl Parser {
                 return Ok(Expr::Record(fields));
             }
             let key = match self.advance() {
-                Some(Token::Ident(name)) | Some(Token::Str(name)) => name,
+                Some(Token::Ident(name) | Token::Str(name)) => name,
                 Some(token) => {
                     return Err(self.error(format!("expected a field name, found {token}")));
                 }

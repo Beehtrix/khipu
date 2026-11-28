@@ -386,7 +386,7 @@ fn more_connections_than_the_bound_all_eventually_get_answers() {
     );
     let _ = raw_get(port, "/");
     let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
+        .map_or(4, std::num::NonZero::get)
         .max(1);
     let bound = workers.saturating_mul(2).max(1);
     let total = bound + 50;
@@ -630,7 +630,7 @@ fn response_stream_is_chunked_with_no_content_length() {
         &text[text.len().saturating_sub(20)..]
     );
     assert!(
-        text.matches("1\r\nx\r\n").count() >= 5000 || text.contains("x"),
+        text.matches("1\r\nx\r\n").count() >= 5000 || text.contains('x'),
         "no chunks"
     );
     let body_len = text.len();
@@ -1645,7 +1645,7 @@ fn records_in_native_code_keep_their_fields_and_their_errors() {
         "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        t = t + r.x\n    }\n    return t\n}\nlet fine = sum({ x: 2 })\nsum({ y: 2 })",
     );
     assert_eq!(missing.line, 4);
-    assert!(missing.message.contains("x"), "{}", missing.message);
+    assert!(missing.message.contains('x'), "{}", missing.message);
     let changed = "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        if r.on {\n            t = t + 1\n        }\n    }\n    return t\n}\nlet r = { on: true }\nlet first = sum(r)\nr.on = false\n\"${first} ${sum(r)}\"";
     assert_eq!(string(changed), "100 0");
 }

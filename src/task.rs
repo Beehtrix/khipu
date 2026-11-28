@@ -156,11 +156,11 @@ thread_local! {
 }
 
 fn address<T: ?Sized>(rc: &Rc<T>) -> usize {
-    Rc::as_ptr(rc) as *const u8 as usize
+    Rc::as_ptr(rc).cast::<u8>() as usize
 }
 
 fn strings(names: &[Rc<str>]) -> Vec<String> {
-    names.iter().map(|name| name.to_string()).collect()
+    names.iter().map(std::string::ToString::to_string).collect()
 }
 
 fn names(strings: &[String]) -> Rc<[Rc<str>]> {
@@ -238,7 +238,7 @@ fn pack_proto(proto: &Rc<Proto>) -> Arc<PortableProto> {
                     arity,
                 } => PortablePattern::Variant(
                     *slot,
-                    enum_name.as_ref().map(|name| name.to_string()),
+                    enum_name.as_ref().map(std::string::ToString::to_string),
                     variant.to_string(),
                     *arity,
                 ),
@@ -333,6 +333,7 @@ struct Packer {
     nodes: Vec<Node>,
 }
 
+#[must_use]
 pub fn pack(values: &[Value]) -> Graph {
     let mut packer = Packer::default();
     let roots = values.iter().map(|value| packer.slot(value)).collect();
@@ -441,6 +442,7 @@ struct Unpacker {
     made: Vec<Option<Made>>,
 }
 
+#[must_use]
 pub fn unpack(graph: Graph) -> Vec<Value> {
     let Graph { nodes, roots } = graph;
     let made = nodes
@@ -617,7 +619,7 @@ pub fn set_program(path: &str, source: &str) {
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn world() -> std::sync::MutexGuard<'static, World> {
@@ -700,7 +702,7 @@ pub fn wait_for(channels: &[Arc<Channel>]) -> Result<(usize, Value), String> {
         while armed.load(Ordering::Acquire) && (!counted || world.blocked < world.live) {
             world = WAKE
                 .wait(world)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
         if armed.swap(false, Ordering::AcqRel) {
             world.blocked -= 1;
@@ -726,7 +728,7 @@ pub fn send(args: &[Value]) -> Result<Value, String> {
     if let [Value::Channel(channel), value] = args
         && let Some(port) = &channel.port
     {
-        return port.send(value).map(|_| Value::None);
+        return port.send(value).map(|()| Value::None);
     }
     let [Value::Channel(channel), value] = args else {
         return match args {
@@ -735,7 +737,7 @@ pub fn send(args: &[Value]) -> Result<Value, String> {
         };
     };
     push(channel, pack(std::slice::from_ref(value)))
-        .map_err(|_| "cannot send on a closed channel".to_string())?;
+        .map_err(|()| "cannot send on a closed channel".to_string())?;
     Ok(Value::None)
 }
 
@@ -914,7 +916,7 @@ pub fn spawn(_: &[Value]) -> Result<Value, String> {
 #[cfg(not(target_arch = "wasm32"))]
 fn workers() -> &'static [Worker] {
     WORKERS.get_or_init(|| {
-        let count = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let count = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
         for index in 0..count {
             std::thread::Builder::new()
                 .name(format!("khipu-worker-{index}"))
@@ -1034,7 +1036,7 @@ fn run_worker(index: usize) {
                     inbox = me
                         .signal
                         .wait(inbox)
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                 }
                 lock(&POOL).idle.retain(|worker| *worker != index);
                 continue;

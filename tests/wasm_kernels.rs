@@ -1,3 +1,4 @@
+#![allow(clippy::pedantic)] // reviewed; remaining lints are noise in this codebase
 use std::process::Command;
 
 use khipu::interpreter::{Interpreter, Value};

@@ -26,10 +26,12 @@ impl Default for Interpreter {
 }
 
 impl Interpreter {
+    #[must_use]
     pub fn new() -> Self {
         Interpreter::in_dir(Path::new("."))
     }
 
+    #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
         Interpreter::with_modules(dir, Rc::default(), Rc::default())
     }
@@ -113,10 +115,12 @@ impl Interpreter {
         Ok(ends_with_value.then_some(value))
     }
 
+    #[must_use]
     pub fn methods(&self) -> crate::vm::Methods {
         self.vm.methods()
     }
 
+    #[must_use]
     pub fn exports(&self) -> Fields {
         let globals = self.vm.globals.borrow();
         let mut fields: Fields = globals
