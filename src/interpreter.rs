@@ -2773,6 +2773,25 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn native_code_uses_the_globals_of_the_module_that_defined_the_function() {
+        let main = "let decoy = 7\nlet second = 9\nimport { bump } from \"counter.kp\"\nlet last = 0\nfor i in range(200) {\n    last = bump()\n}\n\"${last} ${decoy} ${second}\"";
+        let result = run_files(
+            "module-globals",
+            &[
+                (
+                    "counter.kp",
+                    "let hits = 0\nlet other = 100\nfn bump() -> number {\n    hits = hits + 1\n    other = other - 1\n    return hits\n}\n",
+                ),
+                ("main.kp", main),
+            ],
+        );
+        match result.unwrap() {
+            Some(Value::Str(text)) => assert_eq!(text.as_str(), "200 7 9"),
+            other => panic!("expected a string, got {other:?}"),
+        }
+    }
+
+    #[test]
     fn runs_each_module_once() {
         let main =
             "import a from \"state.kp\"\nimport b from \"state.kp\"\na.box.count = 5\nb.box.count";

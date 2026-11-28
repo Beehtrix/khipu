@@ -270,7 +270,7 @@ impl Vm {
                         match crate::native::call(
                             &native,
                             &self.stack[args_at..args_at + $argc],
-                            &closure.globals,
+                            &function.globals,
                             self.frames.len() as u32,
                         ) {
                             Ok(Some(value)) => {

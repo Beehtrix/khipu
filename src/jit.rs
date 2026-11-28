@@ -1245,13 +1245,14 @@ mod tests {
 
     #[test]
     fn list_kernels_reject_what_they_cannot_keep_in_step() {
-        let program = "fn created(n: number) -> number {\n    let xs = [n, n + 1]\n    return xs[0]\n}\nfn strings(xs: list<string>) -> number {\n    return len(xs)\n}\nfn returned(n: number) -> list<number> {\n    return [n]\n}\nfn written(xs: list<number>) -> number {\n    xs[0] = \"a\"\n    return len(xs)\n}\nfn copied(xs: list<number>) -> number {\n    let ys = xs\n    push(ys, 1)\n    return len(xs)\n}\nfn inner(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}\nfn outer(xs: list<number>) -> number {\n    return inner(xs) + len(xs)\n}\nfn again(xs: list<number>, n: number) -> number {\n    if n == 0 {\n        return len(xs)\n    }\n    push(xs, n)\n    return again(xs, n - 1)\n}\nfn mixed(xs: list<number>) -> number {\n    push(xs, true)\n    return len(xs)\n}\nfn looped(xs: list<number>) -> number {\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    return total\n}";
+        let program = "fn created(n: number) -> number {\n    let xs = [n, n + 1]\n    return xs[0]\n}\nfn strings(xs: list<string>) -> number {\n    return len(xs)\n}\nfn returned(n: number) -> list<number> {\n    return [n]\n}\nfn written(xs: list<number>) -> number {\n    xs[0] = \"a\"\n    return len(xs)\n}\nfn copied(xs: list<number>) -> number {\n    let ys = xs\n    push(ys, 1)\n    return len(xs)\n}\nfn inner(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}\nfn outer(xs: list<number>) -> number {\n    return inner(xs) + len(xs)\n}\nfn again(xs: list<number>, n: number) -> number {\n    if n == 0 {\n        return len(xs)\n    }\n    push(xs, n)\n    return again(xs, n - 1)\n}\nfn pushes(xs: list<number>, n: number) -> number {\n    if n == 0 {\n        return len(xs)\n    }\n    push(xs, n)\n    return relay(xs, n - 1)\n}\nfn relay(xs: list<number>, n: number) -> number {\n    return pushes(xs, n)\n}\nfn mixed(xs: list<number>) -> number {\n    push(xs, true)\n    return len(xs)\n}\nfn looped(xs: list<number>) -> number {\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    return total\n}";
         let block = Parser::new(lex(program).unwrap()).parse_program().unwrap();
         let structs = crate::kernel::struct_layouts(&block);
         let sources = sources(program);
         let find = |name: &str| sources.iter().find(|s| s.name == name).cloned();
         for root in [
-            "created", "strings", "returned", "written", "copied", "outer", "again", "mixed",
+            "created", "strings", "returned", "written", "copied", "outer", "again", "pushes",
+            "mixed",
         ] {
             assert!(
                 group(root, &find, &structs, crate::kernel::Builtins::ALL, &|_| {

@@ -1267,7 +1267,7 @@ impl Lowering<'_> {
                 let passes_list = lowered.iter().any(|arg| {
                     matches!(arg, Expr::Local(slot) if matches!(self.locals[*slot as usize], Kind::List(_)))
                 });
-                if index == 0 && passes_list && !self.owned.is_empty() {
+                if index == 0 && passes_list {
                     return unsupported("a recursive call that passes a list it may grow");
                 }
                 (Expr::Call(index, lowered), signature.returns)
