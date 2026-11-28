@@ -36,7 +36,7 @@ pub extern "C" fn input_ptr() -> *const u8 {
     INPUT.with(|input| input.borrow().as_ptr())
 }
 
-// SAFETY: `input_capacity` is unique in this module and is the name the page looks up.
+// SAFETY: `input_capacity` is unique in this module, so the unmangled symbol clashes with nothing; the page does not call it today.
 #[unsafe(no_mangle)]
 pub extern "C" fn input_capacity() -> usize {
     CAPACITY
