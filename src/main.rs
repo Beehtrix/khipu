@@ -155,9 +155,12 @@ fn test_files(paths: &[String]) {
                 process::exit(1);
             }
         };
-        let program = match lexer::lex_prelude(&source)
-            .and_then(|tokens| Parser::new(tokens).parse_program())
-        {
+        let lex = if path.ends_with("prelude.kp") {
+            lexer::lex_prelude
+        } else {
+            lexer::lex
+        };
+        let program = match lex(&source).and_then(|tokens| Parser::new(tokens).parse_program()) {
             Ok(program) => program,
             Err(error) => {
                 eprintln!("{}", error.render(path, &source));
