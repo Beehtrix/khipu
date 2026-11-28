@@ -1170,7 +1170,7 @@ fn raw_websocket_peer(
             &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
             format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
         );
-        let accept = crate::web::base64(digest.as_ref());
+        let accept = crate::encoding::base64(digest.as_ref());
         stream
                 .write_all(
                     format!(

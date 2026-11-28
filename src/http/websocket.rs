@@ -65,7 +65,7 @@ pub(super) fn accept_key(key: &str) -> String {
         &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
         format!("{key}{WEBSOCKET_GUID}").as_bytes(),
     );
-    crate::web::base64(digest.as_ref())
+    crate::encoding::base64(digest.as_ref())
 }
 
 #[derive(Debug, PartialEq)]
@@ -587,7 +587,7 @@ pub fn websocket_connect(args: &[Value]) -> Result<Value, String> {
     } else {
         Box::new(tcp)
     };
-    let key = crate::web::base64(&random::<16>());
+    let key = crate::encoding::base64(&random::<16>());
     let mut request = format!(
         "GET {path} HTTP/1.1\r\nhost: {authority}\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-key: {key}\r\nsec-websocket-version: 13\r\n"
     );

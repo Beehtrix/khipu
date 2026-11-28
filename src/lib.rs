@@ -20,6 +20,7 @@
 
 pub mod checker;
 pub mod compiler;
+mod encoding;
 pub mod error;
 pub mod format;
 pub mod gc;
