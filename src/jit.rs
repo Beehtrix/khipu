@@ -766,7 +766,7 @@ impl Lowering<'_, '_> {
         let whole_right = self.b.ins().trunc(right);
         let integral_left = self.b.ins().fcmp(FloatCC::Equal, left, whole_left);
         let integral_right = self.b.ins().fcmp(FloatCC::Equal, right, whole_right);
-        let limit = self.b.ins().f64const(9007199254740992.0);
+        let limit = self.b.ins().f64const(9_007_199_254_740_992.0);
         let abs_left = self.b.ins().fabs(left);
         let abs_right = self.b.ins().fabs(right);
         let small_left = self.b.ins().fcmp(FloatCC::LessThan, abs_left, limit);
@@ -1132,7 +1132,7 @@ mod tests {
             (-4.0, 2.0),
             (0.0, -3.0),
             (-0.0, 3.0),
-            (9007199254740993.0, 10.0),
+            (9_007_199_254_740_993.0, 10.0),
             (f64::INFINITY, 7.0),
             (4.0, f64::INFINITY),
             (f64::NAN, 2.0),

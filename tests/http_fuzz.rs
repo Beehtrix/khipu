@@ -124,7 +124,7 @@ fn malformed_requests_never_crash_or_hang_the_server() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let mut rng = Rng(0x9e3779b97f4a7c15);
+    let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     for _ in 0..3000 {
         let seed = SEEDS[rng.below(SEEDS.len())];
         let raw = mutate(&mut rng, seed);
@@ -228,7 +228,7 @@ fn random_frames_after_an_upgrade_never_crash_or_hang_the_server() {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let mut rng = Rng(0x2545f4914f6cdd1d);
+    let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     for _ in 0..1000 {
         let mut raw = HANDSHAKE.to_vec();
         raw.extend(frames(&mut rng));

@@ -272,7 +272,7 @@ fn remainder_body() -> Vec<u8> {
     leb(&mut out, 3);
     out.push(F64);
     let (x, y, r, d, t) = (0, 1, 2, 3, 4);
-    let limit = 9007199254740992.0;
+    let limit = 9_007_199_254_740_992.0;
     let local_set = |out: &mut Vec<u8>, index: u32| {
         out.push(LOCAL_SET);
         leb(out, index);

@@ -163,7 +163,7 @@ fn on_big_stack(f: impl FnOnce() + Send + 'static) {
 
 #[test]
 fn mutated_programs_never_crash() {
-    on_big_stack(|| fuzz(1500, 20261126));
+    on_big_stack(|| fuzz(1500, 20_261_126));
 }
 
 #[test]

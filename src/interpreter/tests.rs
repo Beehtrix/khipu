@@ -513,7 +513,7 @@ fn compares_lists_by_contents() {
 
 #[test]
 fn ranges_count_without_building_a_list() {
-    assert_eq!(number("len(range(100000000000))"), 100000000000.0);
+    assert_eq!(number("len(range(100000000000))"), 100_000_000_000.0);
     assert_eq!(number("range(5, 100000000000)[2]"), 7.0);
     assert_eq!(number("len(range(5, 2))"), 0.0);
     assert_eq!(
