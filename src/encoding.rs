@@ -56,7 +56,7 @@ pub(crate) fn percent_decode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::base64;
+    use super::{base64, percent_decode};
 
     #[test]
     fn encodes_base64() {
@@ -65,5 +65,12 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar!"), "Zm9vYmFyIQ==");
+    }
+
+    #[test]
+    fn decodes_percent_escapes_and_plus_signs() {
+        assert_eq!(percent_decode("hello+world"), "hello world");
+        assert_eq!(percent_decode("a%20b%3Dc%C3%A9"), "a b=cé");
+        assert_eq!(percent_decode("%zz%4%"), "%zz%4%");
     }
 }
