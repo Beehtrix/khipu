@@ -247,7 +247,7 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
             Err(error) => break Err(format!("the server stopped: {error}")),
         };
         if let Some((method, target, found, body)) = read_request(&stream) {
-            let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+            let (path, query) = super::request::split_target(&target);
             let (path, query) = (path.to_string(), query.to_string());
             let connection = store(&CONNECTIONS, stream);
             let found = found

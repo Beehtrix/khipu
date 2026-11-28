@@ -59,6 +59,10 @@ pub(super) fn find_head_end(received: &[u8]) -> Option<(usize, usize)> {
         .or_else(|| find(b"\n\n").map(|at| (at, 2)))
 }
 
+pub(super) fn split_target(target: &str) -> (&str, &str) {
+    target.split_once('?').unwrap_or((target, ""))
+}
+
 pub(super) enum Parsed {
     Incomplete,
     Bad,
@@ -208,7 +212,7 @@ fn parse_query(query: &str) -> Vec<(Rc<str>, Value)> {
 }
 pub(super) fn request_field(raw: &Raw, name: &str) -> Value {
     let target = raw.text(&raw.head.target);
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = split_target(target);
     match name {
         "method" => Value::str(raw.text(&raw.head.method)),
         "path" => Value::str(path),
@@ -263,7 +267,10 @@ mod tests {
     use std::rc::Rc;
 
     use super::super::server::{Limits, MAX_BODY, MAX_HEADER_LINE, MAX_HEADERS, MAX_REQUEST_HEAD};
-    use super::{Incoming, Parsed, Raw, build_request, parse_request, read_request, take_request};
+    use super::{
+        Incoming, Parsed, Raw, build_request, parse_request, read_request, split_target,
+        take_request,
+    };
     use crate::http::testing::pair;
     use crate::value::Value;
 
@@ -277,6 +284,13 @@ mod tests {
         let result = read_request(&server);
         let _ = writer.join();
         result
+    }
+
+    #[test]
+    fn splits_a_target_into_a_path_and_a_query() {
+        assert_eq!(split_target("/a?x=1"), ("/a", "x=1"));
+        assert_eq!(split_target("/a"), ("/a", ""));
+        assert_eq!(split_target("/a?"), ("/a", ""));
     }
 
     #[test]
