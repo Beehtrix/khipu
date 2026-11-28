@@ -144,8 +144,7 @@ pub fn tokens_text(tokens: &[Token]) -> String {
         match token {
             Token::Ident(name) => out.push_str(name),
             Token::Number(n) => {
-                let _ =
-                    crate::value::write_number(&mut out, *n, crate::value::NumberStyle::Program);
+                let _ = crate::value::write_number(&mut out, *n);
             }
             Token::Str(text) => out.push_str(&format!("{text:?}")),
             Token::Template(parts) => {
