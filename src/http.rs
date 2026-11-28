@@ -216,6 +216,9 @@ mod tls;
 mod request;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod response;
+
+#[cfg(not(target_arch = "wasm32"))]
 mod server {
     use std::collections::HashMap;
     use std::io::{Read, Write};
@@ -229,7 +232,7 @@ mod server {
 
     use super::{headers, record, text};
     use crate::task::Channel;
-    use crate::value::{GlobalStore, Native, StructDef, Value};
+    use crate::value::{StructDef, Value};
     use crate::vm::Vm;
 
     pub(super) const MAX_BODY: usize = 10 * 1024 * 1024;
@@ -307,9 +310,9 @@ mod server {
 
     static NEXT: AtomicU64 = AtomicU64::new(1);
     static LISTENERS: Mutex<Option<HashMap<u64, TcpListener>>> = Mutex::new(None);
-    static CONNECTIONS: Mutex<Option<HashMap<u64, TcpStream>>> = Mutex::new(None);
+    pub(super) static CONNECTIONS: Mutex<Option<HashMap<u64, TcpStream>>> = Mutex::new(None);
 
-    fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
+    pub(super) fn store<T>(table: &Mutex<Option<HashMap<u64, T>>>, item: T) -> u64 {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         table
             .lock()
@@ -319,7 +322,7 @@ mod server {
         id
     }
 
-    fn take<T>(table: &Mutex<Option<HashMap<u64, T>>>, id: u64) -> Option<T> {
+    pub(super) fn take<T>(table: &Mutex<Option<HashMap<u64, T>>>, id: u64) -> Option<T> {
         table
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -327,7 +330,7 @@ mod server {
             .remove(&id)
     }
 
-    fn id(value: &Value) -> u64 {
+    pub(super) fn id(value: &Value) -> u64 {
         match value {
             Value::Number(n) => *n as u64,
             _ => 0,
@@ -339,6 +342,11 @@ mod server {
         Parsed, Raw, build_request, find_head_end, parse_request, read_request, take_request,
         valid_header_name,
     };
+    pub(super) use super::response::{
+        INTERNAL_ERROR, SharedStream, marker, response_parts, stream_response, struct_def,
+        write_response,
+    };
+    pub use super::response::{emit_chunk, respond};
     pub(super) use super::tls::{Patient, Stream, client_tls};
 
     pub fn listen(args: &[Value]) -> Result<Value, String> {
@@ -358,7 +366,7 @@ mod server {
     const BAD_REQUEST: &[u8] =
         b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
 
-    fn lock<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    pub(super) fn lock<T: ?Sized>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         mutex.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -482,200 +490,6 @@ mod server {
             .get_or_insert_with(Default::default)
             .insert(server, listener);
         result
-    }
-
-    fn reason(status: u16) -> &'static str {
-        match status {
-            101 => "Switching Protocols",
-            200 => "OK",
-            201 => "Created",
-            204 => "No Content",
-            301 => "Moved Permanently",
-            302 => "Found",
-            304 => "Not Modified",
-            400 => "Bad Request",
-            401 => "Unauthorized",
-            403 => "Forbidden",
-            404 => "Not Found",
-            405 => "Method Not Allowed",
-            426 => "Upgrade Required",
-            500 => "Internal Server Error",
-            _ => "",
-        }
-    }
-
-    pub fn respond(args: &[Value]) -> Result<Value, String> {
-        let mut stream =
-            take(&CONNECTIONS, id(&args[0])).ok_or("this request was already answered")?;
-        let status = match &args[1] {
-            Value::Number(n) if (100.0..=599.0).contains(n) => *n as u16,
-            other => {
-                return Err(format!(
-                    "a response status must be from 100 to 599, got {other}"
-                ));
-            }
-        };
-        let body = text(&args[2], "Response")?;
-        write_response(&mut stream, status, body.as_bytes(), &args[3], false)?;
-        Ok(Value::None)
-    }
-
-    fn write_response<S: Write + ?Sized>(
-        stream: &mut S,
-        status: u16,
-        body: &[u8],
-        headers_value: &Value,
-        keep_alive: bool,
-    ) -> Result<(), String> {
-        let mut head = format!("HTTP/1.1 {status} {}\r\n", reason(status));
-        let mut typed = false;
-        for (name, value) in headers(headers_value) {
-            if name.contains(['\r', '\n']) || value.contains(['\r', '\n']) {
-                return Err(format!("header '{}' contains a line break", name.trim()));
-            }
-            if !valid_header_name(&name) {
-                return Err(format!("header '{name}' is not a valid header name"));
-            }
-            if matches!(
-                name.to_ascii_lowercase().as_str(),
-                "content-length" | "connection" | "transfer-encoding"
-            ) {
-                continue;
-            }
-            typed |= name.eq_ignore_ascii_case("content-type");
-            head.push_str(&format!("{name}: {value}\r\n"));
-        }
-        if !typed {
-            head.push_str("content-type: text/plain; charset=utf-8\r\n");
-        }
-        head.push_str(&format!(
-            "content-length: {}\r\nconnection: {}\r\n\r\n",
-            body.len(),
-            if keep_alive { "keep-alive" } else { "close" }
-        ));
-        let mut response = head.into_bytes();
-        response.extend_from_slice(body);
-        let _ = stream.write_all(&response);
-        Ok(())
-    }
-
-    const INTERNAL_ERROR: &str = "internal server error";
-
-    type SharedStream = std::sync::Arc<std::sync::Mutex<Box<dyn Stream>>>;
-
-    thread_local! {
-        static STREAM_OUT: std::cell::RefCell<Option<SharedStream>> = const { std::cell::RefCell::new(None) };
-    }
-
-    pub fn emit_chunk(args: &[Value]) -> Result<Value, String> {
-        let chunk = match args.first() {
-            Some(Value::Str(text)) => text.to_string(),
-            Some(other) => other.to_string(),
-            None => String::new(),
-        };
-        STREAM_OUT.with(|out| {
-            if let Some(stream) = out.borrow().as_ref() {
-                let mut stream = stream.lock().unwrap_or_else(|p| p.into_inner());
-                let _ = stream.write_all(format!("{:x}\r\n{}\r\n", chunk.len(), chunk).as_bytes());
-                let _ = stream.flush();
-            }
-            Ok(Value::None)
-        })
-    }
-
-    fn marker(value: &Value, name: &str) -> Option<Value> {
-        let Value::Record(record) = value else {
-            return None;
-        };
-        let record = record.borrow();
-        if record.iter().any(|(field, _)| &**field == name) {
-            record.get(name)
-        } else {
-            None
-        }
-    }
-
-    fn stream_headers(stream: &mut dyn Write, keep_alive: bool) {
-        let mut head = "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\ntransfer-encoding: chunked\r\n".to_string();
-        head.push_str(&format!(
-            "connection: {}\r\n\r\n",
-            if keep_alive { "keep-alive" } else { "close" }
-        ));
-        let _ = stream.write_all(head.as_bytes());
-        let _ = stream.flush();
-    }
-
-    fn stream_response(stream: SharedStream, vm: &mut Vm, producer: Value, keep_alive: bool) {
-        stream_headers(
-            &mut *stream.lock().unwrap_or_else(|p| p.into_inner()),
-            keep_alive,
-        );
-        STREAM_OUT.with(|out| *out.borrow_mut() = Some(std::sync::Arc::clone(&stream)));
-        let result = vm.call(producer, vec![Value::Native(&EMIT_NATIVE)]);
-        STREAM_OUT.with(|out| *out.borrow_mut() = None);
-        match result {
-            Ok(_) => {
-                let _ = stream
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .write_all(b"0\r\n\r\n");
-                let _ = stream.lock().unwrap_or_else(|p| p.into_inner()).flush();
-            }
-            Err(error) => {
-                eprintln!("{}", crate::task::render(&error));
-                lock(&stream).close();
-            }
-        }
-    }
-
-    static EMIT_NATIVE: Native = Native {
-        name: "emit#",
-        function: emit_chunk,
-    };
-
-    fn struct_def(globals: &GlobalStore, name: &str) -> Option<Rc<StructDef>> {
-        let store = globals.borrow();
-        let slot = store.names.iter().position(|n| n == name)?;
-        match store.values.get(slot)? {
-            Some(Value::StructDef(def)) => Some(Rc::clone(def)),
-            _ => None,
-        }
-    }
-
-    fn response_parts(value: &Value) -> Result<(u16, Vec<u8>, Value), String> {
-        let Value::Instance(instance) = value else {
-            return Err(format!(
-                "a handler must return a Response, got {}",
-                value.type_name()
-            ));
-        };
-        let field = |name: &str| -> Option<Value> {
-            instance
-                .def
-                .fields
-                .iter()
-                .position(|f| &**f == name)
-                .and_then(|at| instance.field(at))
-        };
-        let Some(Value::Number(status)) = field("status") else {
-            return Err("a handler must return a Response with a number status".to_string());
-        };
-        if !(100.0..=599.0).contains(&status) || status.fract() != 0.0 {
-            return Err(format!(
-                "a response status must be from 100 to 599, got {status}"
-            ));
-        }
-        let body = match field("body") {
-            Some(Value::Str(text)) => text.as_bytes().to_vec(),
-            Some(Value::Bytes(bytes)) => bytes.to_vec(),
-            _ => {
-                return Err(
-                    "a handler must return a Response with a string or bytes body".to_string(),
-                );
-            }
-        };
-        let headers = field("headers").unwrap_or_else(|| Value::record(Vec::new()));
-        Ok((status as u16, body, headers))
     }
 
     const WEBSOCKET_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -2002,7 +1816,6 @@ mod server {
     mod tests {
         use std::io::{Read, Write};
         use std::net::TcpStream;
-        use std::rc::Rc;
 
         use std::os::fd::AsRawFd;
         use std::sync::atomic::AtomicBool;
@@ -2011,92 +1824,11 @@ mod server {
 
         use super::super::testing::pair;
         use super::{
-            CONNECTIONS, Entry, Frame, Hub, Limits, MAX_BODY, Open, Patient, Reader, Socket,
-            Stream, accept_key, deflate, frame_bytes, inflate, offers_deflate, parse_frame,
-            respond, store, upgrade_key,
+            Entry, Frame, Hub, Limits, MAX_BODY, Open, Patient, Reader, Socket, Stream, accept_key,
+            deflate, frame_bytes, inflate, offers_deflate, parse_frame, upgrade_key,
         };
         use crate::task::Endpoint;
         use crate::value::Value;
-
-        fn respond_once(
-            status: f64,
-            body: &str,
-            headers: Vec<(Rc<str>, Value)>,
-        ) -> Result<Vec<u8>, String> {
-            let (mut client, server) = pair();
-            let id = store(&CONNECTIONS, server);
-            let result = respond(&[
-                Value::Number(id as f64),
-                Value::Number(status),
-                Value::str(body),
-                Value::record(headers),
-            ]);
-            let mut out = Vec::new();
-            let _ = client.read_to_end(&mut out);
-            result.map(|_| out)
-        }
-
-        #[test]
-        fn a_response_is_one_well_formed_message_with_safe_headers() {
-            let out = respond_once(
-                200.0,
-                "hi",
-                vec![
-                    (Rc::from("x-test"), Value::str("1")),
-                    (Rc::from("content-length"), Value::str("999")),
-                    (Rc::from("connection"), Value::str("keep-alive")),
-                    (Rc::from("transfer-encoding"), Value::str("chunked")),
-                ],
-            )
-            .unwrap();
-            let text = String::from_utf8(out).unwrap();
-            assert!(text.starts_with("HTTP/1.1 200 OK\r\n"), "{text}");
-            assert!(text.contains("x-test: 1\r\n"), "{text}");
-            assert!(!text.contains("999"), "{text}");
-            assert!(!text.to_lowercase().contains("keep-alive"), "{text}");
-            assert!(!text.to_lowercase().contains("transfer-encoding"), "{text}");
-            assert!(text.contains("connection: close\r\n"), "{text}");
-            assert_eq!(text.matches("content-length:").count(), 1, "{text}");
-            assert!(text.contains("content-length: 2\r\n"), "{text}");
-            assert!(
-                text.contains("content-type: text/plain; charset=utf-8\r\n"),
-                "{text}"
-            );
-            assert!(text.ends_with("\r\n\r\nhi"), "{text}");
-        }
-
-        #[test]
-        fn response_header_injection_and_bad_names_are_rejected() {
-            assert!(respond_once(200.0, "", vec![(Rc::from("x"), Value::str("a\r\nb"))]).is_err());
-            assert!(respond_once(200.0, "", vec![(Rc::from("x\r\ny"), Value::str("a"))]).is_err());
-            assert!(respond_once(200.0, "", vec![(Rc::from("x y"), Value::str("a"))]).is_err());
-            assert!(respond_once(200.0, "", vec![(Rc::from("x:"), Value::str("a"))]).is_err());
-            assert!(respond_once(200.0, "", vec![(Rc::from(""), Value::str("a"))]).is_err());
-        }
-
-        #[test]
-        fn content_type_is_kept_and_status_is_checked() {
-            let out = respond_once(
-                201.0,
-                "{}",
-                vec![(Rc::from("Content-Type"), Value::str("application/json"))],
-            )
-            .unwrap();
-            let text = String::from_utf8(out).unwrap();
-            assert!(text.starts_with("HTTP/1.1 201 Created\r\n"), "{text}");
-            assert_eq!(
-                text.to_lowercase().matches("content-type").count(),
-                1,
-                "{text}"
-            );
-            assert!(
-                text.contains("Content-Type: application/json\r\n"),
-                "{text}"
-            );
-            assert!(!text.contains("text/plain"), "{text}");
-            assert!(respond_once(99.0, "", vec![]).is_err());
-            assert!(respond_once(600.0, "", vec![]).is_err());
-        }
 
         fn masked(first: u8, payload: &[u8]) -> Vec<u8> {
             let mut out = vec![first];
