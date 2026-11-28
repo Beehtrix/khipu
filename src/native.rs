@@ -216,6 +216,7 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
         Tier::Rejected(when) if when == generation => return None,
         Tier::Native(_) | Tier::Rejected(_) | Tier::Counting(_) => {}
     }
+    let mut layouts = closure.proto.kernel_struct_layouts.clone();
     let kinds: Option<Vec<Kind>> = values
         .iter()
         .map(|value| match value {
@@ -226,6 +227,30 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
                 List::Bools(_) => Some(Kind::List(Elem::Bool)),
                 _ => None,
             },
+            Value::Record(record) => {
+                let fields: Vec<(String, Kind)> = record
+                    .try_borrow()
+                    .ok()?
+                    .iter()
+                    .filter_map(|(name, value)| match value {
+                        Value::Number(_) => Some((name.to_string(), Kind::Num)),
+                        Value::Bool(_) => Some((name.to_string(), Kind::Bool)),
+                        _ => None,
+                    })
+                    .collect();
+                if fields.is_empty() {
+                    return None;
+                }
+                let layout = kernel::record_layout(&fields);
+                let index = match layouts.iter().position(|known| *known == layout) {
+                    Some(index) => index,
+                    None => {
+                        layouts.push(layout);
+                        layouts.len() - 1
+                    }
+                };
+                Some(Kind::Struct(index as u32))
+            }
             _ => None,
         })
         .collect();
@@ -240,7 +265,7 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
             source,
             kinds,
             &|name| lookup.find(name),
-            &closure.proto.kernel_struct_layouts,
+            &layouts,
             builtins,
             &|name| lookup.kind(name),
         )
@@ -346,17 +371,17 @@ pub fn run_loop(
         return Ok(None);
     }
     drop(lists);
-    let mut slot = 0;
-    for (value, kind) in values.iter_mut().zip(&native.kernel.signature.params) {
+    let offsets = native.kernel.param_offsets();
+    for ((value, kind), slot) in values
+        .iter_mut()
+        .zip(&native.kernel.signature.params)
+        .zip(offsets)
+    {
         match kind {
             Kind::Num => *value = Value::Number(raw[slot]),
             Kind::Bool => *value = Value::Bool(raw[slot] != 0.0),
-            Kind::List(_) => slot += 2,
-            Kind::Struct(_) | Kind::None => {
-                unreachable!("loop variables are never structs or none")
-            }
+            Kind::List(_) | Kind::Struct(_) | Kind::None => {}
         }
-        slot += 1;
     }
     outcome.map(|_| Some(()))
 }
@@ -410,6 +435,21 @@ pub fn arguments<'a>(
             (Value::Bool(b), Kind::Bool) => {
                 raw[at] = f64::from(*b);
                 at += 1;
+            }
+            (Value::Record(record), Kind::Struct(index)) => {
+                let (name, layout) = &native.kernel.layouts[*index as usize];
+                if !kernel::is_record(name) || at + layout.len() > raw.len() {
+                    return None;
+                }
+                let record = record.try_borrow().ok()?;
+                for (field, kind) in layout {
+                    raw[at] = match (record.get(field)?, kind) {
+                        (Value::Number(n), Kind::Num) => n,
+                        (Value::Bool(b), Kind::Bool) => f64::from(b),
+                        _ => return None,
+                    };
+                    at += 1;
+                }
             }
             (Value::Instance(instance), Kind::Struct(index)) => {
                 let (name, layout) = &native.kernel.layouts[*index as usize];
@@ -488,6 +528,20 @@ fn result(
         Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
         Kind::Struct(index) => {
             let (name, layout) = &native.kernel.layouts[index as usize];
+            if kernel::is_record(name) {
+                let fields = layout
+                    .iter()
+                    .zip(raw)
+                    .map(|((field, kind), raw)| {
+                        let value = match kind {
+                            Kind::Bool => Value::Bool(*raw != 0.0),
+                            _ => Value::Number(*raw),
+                        };
+                        (Rc::from(field.as_str()), value)
+                    })
+                    .collect();
+                return Some(Value::record(fields));
+            }
             let def = args
                 .iter()
                 .find_map(|arg| match arg {

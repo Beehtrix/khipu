@@ -1782,6 +1782,22 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn records_in_native_code_keep_their_fields_and_their_errors() {
+        let program = "fn point(x, y) {\n    return { x: x, y: y }\n}\nfn flagged(n: number) {\n    if n > 2 {\n        return { big: true, n: n }\n    }\n    return { big: false, n: n }\n}\nlet total = 0\nfor i in range(200) {\n    let p = point(i, i + 1)\n    total = total + p.x + p.y * 2\n}\nlet shape = { x: 3, y: 4, name: \"p\" }\nlet area = 0\nlet k = 0\nwhile k < 100 {\n    area = area + shape.x * shape.y\n    k = k + 1\n}\nlet last = point(1, 2)\nfor i in range(100) {\n    last = point(i, 7)\n}\nlet small = flagged(1)\nfor i in range(100) {\n    small = flagged(i % 3)\n}\nlet moved = { x: 1 }\nfor i in range(100) {\n    moved.x = moved.x + 1\n}\n\"${total} ${area} ${last} ${last.x + last.y} ${small} ${flagged(9).big} ${moved}\"";
+        assert_eq!(
+            string(program),
+            "60100 1200 {x: 99, y: 7} 106 {big: false, n: 0} true {x: 101}"
+        );
+        let missing = error(
+            "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        t = t + r.x\n    }\n    return t\n}\nlet fine = sum({ x: 2 })\nsum({ y: 2 })",
+        );
+        assert_eq!(missing.line, 4);
+        assert!(missing.message.contains("x"), "{}", missing.message);
+        let changed = "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        if r.on {\n            t = t + 1\n        }\n    }\n    return t\n}\nlet r = { on: true }\nlet first = sum(r)\nr.on = false\n\"${first} ${sum(r)}\"";
+        assert_eq!(string(changed), "100 0");
+    }
+
+    #[test]
     fn native_loops_grow_and_walk_lists_like_the_interpreter() {
         let program = "let xs = []\nfor i in range(100) {\n    push(xs, i * 2)\n}\nlet flags = []\nfor i in range(10) {\n    push(flags, i % 3 == 0)\n}\nflags[1] = true\nlet total = 0\nfor x in xs {\n    total = total + x\n}\nlet count = 0\nfor flag in flags {\n    if flag {\n        count = count + 1\n    }\n}\nlet live = [1]\nlet steps = 0\nfor x in live {\n    if x < 5 {\n        push(live, x + 1)\n    }\n    steps = steps + 1\n}\n\"${total} ${count} ${flags} ${steps} ${live}\"";
         assert_eq!(

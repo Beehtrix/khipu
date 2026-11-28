@@ -47,19 +47,32 @@ impl Builtins {
 
 pub type GlobalKinds<'a> = dyn Fn(&str) -> Option<Kind> + 'a;
 
+pub type Layout = (String, Vec<(String, Kind)>);
+
 pub struct Outer<'a> {
     builtins: Builtins,
     kind: &'a GlobalKinds<'a>,
     used: RefCell<Vec<(String, Kind)>>,
+    layouts: RefCell<Vec<Layout>>,
 }
 
 impl<'a> Outer<'a> {
-    pub fn new(builtins: Builtins, kind: &'a GlobalKinds<'a>) -> Self {
+    pub fn new(builtins: Builtins, kind: &'a GlobalKinds<'a>, structs: &[Layout]) -> Self {
         Outer {
             builtins,
             kind,
             used: RefCell::new(Vec::new()),
+            layouts: RefCell::new(structs.to_vec()),
         }
+    }
+
+    fn layout(&self, layout: Layout) -> u32 {
+        let mut layouts = self.layouts.borrow_mut();
+        let index = layouts.iter().position(|known| *known == layout);
+        index.unwrap_or_else(|| {
+            layouts.push(layout);
+            layouts.len() - 1
+        }) as u32
     }
 }
 
@@ -422,22 +435,83 @@ fn returns_value(block: &Block) -> bool {
     })
 }
 
-pub fn assumed_signature(
-    source: &Source,
-    structs: &[(String, Vec<(String, Kind)>)],
-) -> Result<Signature, Rejected> {
+fn returned_records<'a>(block: &'a Block, found: &mut Vec<&'a [(String, Ast)]>) -> bool {
+    block.iter().all(|(_, stmt)| match stmt {
+        AstStmt::Return(Some(Ast::Record(fields))) => {
+            found.push(fields);
+            true
+        }
+        AstStmt::Return(Some(_)) => false,
+        AstStmt::If(_, then, otherwise) => {
+            returned_records(then, found)
+                && otherwise
+                    .as_ref()
+                    .is_none_or(|otherwise| returned_records(otherwise, found))
+        }
+        AstStmt::While(_, body) | AstStmt::For(_, _, body) => returned_records(body, found),
+        _ => true,
+    })
+}
+
+fn guessed_kind(expr: &Ast) -> Kind {
+    match expr {
+        Ast::Bool(_) | Ast::Not(_) => Kind::Bool,
+        Ast::Binary(
+            _,
+            Op::And
+            | Op::Or
+            | Op::Equal
+            | Op::NotEqual
+            | Op::Less
+            | Op::LessEqual
+            | Op::Greater
+            | Op::GreaterEqual,
+            _,
+        ) => Kind::Bool,
+        _ => Kind::Num,
+    }
+}
+
+fn returned_record(source: &Source) -> Option<Layout> {
+    let mut found = Vec::new();
+    if !returned_records(&source.body, &mut found) {
+        return None;
+    }
+    let (first, rest) = found.split_first()?;
+    let names = |fields: &[(String, Ast)]| {
+        fields
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect::<Vec<_>>()
+    };
+    if rest.iter().any(|fields| names(fields) != names(first)) {
+        return None;
+    }
+    let fields: Vec<(String, Kind)> = first
+        .iter()
+        .map(|(name, value)| (name.clone(), guessed_kind(value)))
+        .collect();
+    Some(record_layout(&fields))
+}
+
+pub fn assumed_signature(source: &Source, outer: &Outer) -> Result<Signature, Rejected> {
+    let structs = outer.layouts.borrow().clone();
     let params = source
         .param_types
         .iter()
-        .map(|ty| kind_of(ty.as_ref(), structs))
+        .map(|ty| kind_of(ty.as_ref(), &structs))
         .collect::<Result<Vec<_>, _>>()?;
     let returns = match &source.returns {
         Some(Type::None) => Kind::None,
         None if !returns_value(&source.body) => Kind::None,
-        ty => kind_of(ty.as_ref(), structs)?,
+        None => match returned_record(source) {
+            Some(layout) => Kind::Struct(outer.layout(layout)),
+            None => Kind::Num,
+        },
+        ty => kind_of(ty.as_ref(), &structs)?,
     };
     let signature = Signature { params, returns };
-    valid_signature(&signature, structs)?;
+    valid_signature(&signature, &outer.layouts.borrow())?;
     Ok(signature)
 }
 
@@ -494,11 +568,11 @@ pub fn lower(
     source: &Source,
     signature: &Signature,
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
-    structs: &[(String, Vec<(String, Kind)>)],
     outer: &Outer,
     root: bool,
 ) -> Lowered<Kernel> {
-    valid_signature(signature, structs)?;
+    let structs = outer.layouts.borrow().clone();
+    valid_signature(signature, &structs)?;
     let mut lowering = Lowering {
         callees,
         locals: Vec::new(),
@@ -551,7 +625,7 @@ pub fn lower(
         body,
         loop_vars: 0,
         structs: lowering.kernel_structs,
-        layouts: structs.to_vec(),
+        layouts: Vec::new(),
         param_bases: lowering.param_bases,
         globals: Vec::new(),
         slots: Vec::new(),
@@ -562,14 +636,14 @@ pub fn lower_loop(
     source: &LoopSource,
     kinds: &[Kind],
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
-    structs: &[(String, Vec<(String, Kind)>)],
     outer: &Outer,
 ) -> Lowered<Kernel> {
+    let structs = outer.layouts.borrow().clone();
     let signature = Signature {
         params: kinds.to_vec(),
         returns: Kind::Num,
     };
-    valid_signature(&signature, structs)?;
+    valid_signature(&signature, &structs)?;
     let mut lowering = Lowering {
         callees,
         locals: Vec::new(),
@@ -601,7 +675,7 @@ pub fn lower_loop(
                 lowering.owned.push(base);
                 base
             }
-            Kind::Struct(_) => return unsupported("a struct variable around a loop"),
+            Kind::Struct(index) => lowering.declare_struct(name, index as usize),
             kind => lowering.declare(name, kind),
         };
         lowering.param_bases.push(base);
@@ -615,7 +689,7 @@ pub fn lower_loop(
         body,
         loop_vars: kinds.len(),
         structs: lowering.kernel_structs,
-        layouts: structs.to_vec(),
+        layouts: Vec::new(),
         param_bases: lowering.param_bases,
         globals: Vec::new(),
         slots: Vec::new(),
@@ -686,7 +760,35 @@ impl Lowering<'_> {
         index
     }
 
+    fn sync_layouts(&mut self) {
+        let layouts = self.outer.layouts.borrow();
+        for (name, fields) in &layouts[self.struct_layouts.len()..] {
+            self.layout_names.push(name.clone());
+            self.struct_layouts.push((
+                fields.iter().map(|(field, _)| field.clone()).collect(),
+                fields.iter().map(|(_, kind)| *kind).collect(),
+            ));
+        }
+    }
+
+    fn record_literal(&mut self, fields: &[(String, Ast)]) -> Lowered<(usize, Vec<Expr>)> {
+        let mut lowered = Vec::with_capacity(fields.len());
+        let mut kinds = Vec::with_capacity(fields.len());
+        for (name, value) in fields {
+            let (value, kind) = self.expression(value)?;
+            if !matches!(kind, Kind::Num | Kind::Bool) {
+                return unsupported("a record field that is not a number or bool");
+            }
+            lowered.push(value);
+            kinds.push((name.clone(), kind));
+        }
+        let index = self.outer.layout(record_layout(&kinds)) as usize;
+        self.sync_layouts();
+        Ok((index, lowered))
+    }
+
     fn declare_anonymous_struct(&mut self, layout_index: usize) -> u32 {
+        self.sync_layouts();
         let base = self.locals.len() as u32;
         let (names, fields) = &self.struct_layouts[layout_index];
         for &field in fields {
@@ -806,6 +908,11 @@ impl Lowering<'_> {
 
     fn statement(&mut self, stmt: &AstStmt) -> Lowered<Vec<Stmt>> {
         Ok(vec![match stmt {
+            AstStmt::Let(name, None, Ast::Record(fields)) => {
+                let (layout_index, lowered) = self.record_literal(fields)?;
+                let base = self.declare_struct(name, layout_index);
+                Stmt::MakeStruct(base, lowered)
+            }
             AstStmt::Let(name, annotation, value) => {
                 if let Ast::StructLit(struct_name, field_exprs) = value {
                     if annotation.is_some() {
@@ -868,8 +975,14 @@ impl Lowering<'_> {
             AstStmt::Break => Stmt::Break,
             AstStmt::Continue => Stmt::Continue,
             AstStmt::Return(Some(value)) => {
-                if let Ast::StructLit(struct_name, field_exprs) = value {
-                    let (layout_index, lowered) = self.struct_literal(struct_name, field_exprs)?;
+                let literal = match value {
+                    Ast::StructLit(struct_name, field_exprs) => {
+                        Some(self.struct_literal(struct_name, field_exprs)?)
+                    }
+                    Ast::Record(fields) => Some(self.record_literal(fields)?),
+                    _ => None,
+                };
+                if let Some((layout_index, lowered)) = literal {
                     let base = self.declare_anonymous_struct(layout_index);
                     if self.returns != Some(Kind::Struct(layout_index as u32)) {
                         return unsupported("a return value of another type");
@@ -997,6 +1110,14 @@ impl Lowering<'_> {
                     Some(offset) => offset,
                     None => return unsupported("unknown struct field"),
                 };
+                let def = self
+                    .kernel_structs
+                    .iter()
+                    .find(|def| def.base == base)
+                    .expect("struct base was validated above");
+                if is_record(&self.layout_names[def.layout as usize]) {
+                    return unsupported("writing a field of a record");
+                }
                 let value = self.expression(value)?.0;
                 Stmt::SetField(base, offset, value)
             }
@@ -1194,7 +1315,6 @@ fn resolve_group(
     root: &dyn Fn(&Callees) -> Lowered<Kernel>,
     root_function: Option<(&Rc<Source>, Signature)>,
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
-    structs: &[(String, Vec<(String, Kind)>)],
     outer: &Outer,
 ) -> Lowered<Vec<Kernel>> {
     let mut order: Vec<(String, Rc<Source>)> = Vec::new();
@@ -1213,7 +1333,7 @@ fn resolve_group(
                 break;
             }
             let signature = signatures[name].1.clone();
-            match lower(source, &signature, &callees, structs, outer, false) {
+            match lower(source, &signature, &callees, outer, false) {
                 Ok(kernel) => kernels.push(kernel),
                 Err(Rejected::Needs(callee)) => {
                     missing = Some(callee);
@@ -1224,8 +1344,10 @@ fn resolve_group(
         }
         let Some(callee) = missing else {
             let used = outer.used.borrow();
+            let layouts = outer.layouts.borrow();
             for kernel in &mut kernels {
                 kernel.globals = used.clone();
+                kernel.layouts = layouts.clone();
             }
             return Ok(kernels);
         };
@@ -1243,7 +1365,7 @@ fn resolve_group(
         }
         signatures.insert(
             callee.clone(),
-            (order.len() as u32 + 1, assumed_signature(&source, structs)?),
+            (order.len() as u32 + 1, assumed_signature(&source, outer)?),
         );
         order.push((callee, source));
     }
@@ -1257,13 +1379,12 @@ pub fn group(
     globals: &GlobalKinds,
 ) -> Lowered<Vec<Kernel>> {
     let source = find(root).ok_or(Rejected::Needs(root.to_string()))?;
-    let signature = assumed_signature(&source, structs)?;
-    let outer = Outer::new(builtins, globals);
+    let outer = Outer::new(builtins, globals, structs);
+    let signature = assumed_signature(&source, &outer)?;
     resolve_group(
-        &|callees| lower(&source, &signature, callees, structs, &outer, true),
+        &|callees| lower(&source, &signature, callees, &outer, true),
         Some((&source, signature.clone())),
         find,
-        structs,
         &outer,
     )
 }
@@ -1276,12 +1397,11 @@ pub fn group_loop(
     builtins: Builtins,
     globals: &GlobalKinds,
 ) -> Lowered<Vec<Kernel>> {
-    let outer = Outer::new(builtins, globals);
+    let outer = Outer::new(builtins, globals, structs);
     let kernels = resolve_group(
-        &|callees| lower_loop(source, kinds, callees, structs, &outer),
+        &|callees| lower_loop(source, kinds, callees, &outer),
         None,
         find,
-        structs,
         &outer,
     )?;
     let shared = kernels[0]
@@ -1300,12 +1420,12 @@ pub fn group_all(
     structs: &[(String, Vec<(String, Kind)>)],
     builtins: Builtins,
 ) -> Vec<Kernel> {
-    let outer = Outer::new(builtins, &|_| None);
+    let outer = Outer::new(builtins, &|_| None, structs);
     let mut candidates: Vec<Rc<Source>> = functions.to_vec();
     let mut kernels = loop {
         let mut signatures: HashMap<String, (u32, Signature)> = HashMap::new();
         for (index, source) in candidates.iter().enumerate() {
-            if let Ok(signature) = assumed_signature(source, structs) {
+            if let Ok(signature) = assumed_signature(source, &outer) {
                 signatures.insert(source.name.clone(), (index as u32, signature));
             }
         }
@@ -1313,9 +1433,9 @@ pub fn group_all(
         let mut kernels = Vec::new();
         let mut failed = Vec::new();
         for source in &candidates {
-            let lowered = signatures.get(&source.name).and_then(|(_, signature)| {
-                lower(source, signature, &callees, structs, &outer, false).ok()
-            });
+            let lowered = signatures
+                .get(&source.name)
+                .and_then(|(_, signature)| lower(source, signature, &callees, &outer, false).ok());
             match lowered {
                 Some(kernel) => kernels.push(kernel),
                 None => failed.push(source.name.clone()),
@@ -1339,11 +1459,24 @@ pub fn group_all(
     let callees = |callee: &str| signatures.get(callee).cloned();
     for source in loops {
         let kinds = vec![Kind::Num; source.vars.len()];
-        if let Ok(kernel) = lower_loop(source, &kinds, &callees, structs, &outer) {
+        if let Ok(kernel) = lower_loop(source, &kinds, &callees, &outer) {
             kernels.push(kernel);
         }
     }
+    let layouts = outer.layouts.borrow();
+    for kernel in &mut kernels {
+        kernel.layouts = layouts.clone();
+    }
     kernels
+}
+
+pub fn record_layout(fields: &[(String, Kind)]) -> (String, Vec<(String, Kind)>) {
+    let names: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
+    (format!("{{{}}}", names.join(", ")), fields.to_vec())
+}
+
+pub fn is_record(layout: &str) -> bool {
+    layout.starts_with('{')
 }
 
 pub fn top_level(program: &Block) -> Vec<Rc<Source>> {
