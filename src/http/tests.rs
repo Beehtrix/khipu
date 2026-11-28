@@ -26,6 +26,10 @@ fn failed_http_calls_name_what_failed() {
     );
     let err = super::tls::client_tls("not a host!", None).unwrap_err();
     assert_eq!(err, "'not a host!' is not a valid host name");
+    assert_eq!(
+        super::accept(&[Value::Number(9_999_999.0)]).unwrap_err(),
+        "the server is not listening"
+    );
 }
 
 #[test]

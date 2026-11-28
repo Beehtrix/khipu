@@ -244,7 +244,7 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
     let result = loop {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
-            Err(error) => break Err(format!("the server stopped: {error}")),
+            Err(_) => break Err("the server is not listening".to_string()),
         };
         if let Some((method, target, found, body)) = read_request(&stream) {
             let (path, query) = super::request::split_target(&target);
