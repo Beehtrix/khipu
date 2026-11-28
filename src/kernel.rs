@@ -390,6 +390,12 @@ pub struct Source {
     pub looping: bool,
 }
 
+impl Source {
+    pub fn proven(&self) -> bool {
+        self.returns.is_some() && self.param_types.iter().all(Option::is_some)
+    }
+}
+
 pub fn has_loop(block: &Block) -> bool {
     block.iter().any(|(_, stmt)| match stmt {
         AstStmt::While(..) | AstStmt::For(..) => true,
