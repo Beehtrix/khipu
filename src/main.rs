@@ -83,7 +83,7 @@ fn run_file(path: &str) {
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {
-            eprintln!("Could not read {path}: {error}");
+            eprintln!("could not read {path}: {error}");
             process::exit(1);
         }
     };
@@ -111,7 +111,7 @@ fn format_files(args: &[String]) {
         let source = match fs::read_to_string(path) {
             Ok(source) => source,
             Err(error) => {
-                eprintln!("Could not read {path}: {error}");
+                eprintln!("could not read {path}: {error}");
                 process::exit(1);
             }
         };
@@ -130,7 +130,7 @@ fn format_files(args: &[String]) {
             println!("{path} is not formatted");
             failed = true;
         } else if let Err(error) = fs::write(path, formatted) {
-            eprintln!("Could not write {path}: {error}");
+            eprintln!("could not write {path}: {error}");
             failed = true;
         } else {
             println!("formatted {path}");
@@ -151,7 +151,7 @@ fn test_files(paths: &[String]) {
         let source = match fs::read_to_string(path) {
             Ok(source) => source,
             Err(error) => {
-                eprintln!("Could not read {path}: {error}");
+                eprintln!("could not read {path}: {error}");
                 process::exit(1);
             }
         };
