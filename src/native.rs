@@ -58,7 +58,7 @@ pub fn entry(closure: &Closure) -> Option<Native> {
         Tier::Native(_) | Tier::Rejected(_) => 1,
     };
     let source = proto.source.as_ref()?;
-    if count < CALLS_BEFORE_COMPILING && !source.looping && !source.proven() {
+    if count < CALLS_BEFORE_COMPILING && !source.looping {
         proto.tier.set(Tier::Counting(count));
         return None;
     }
