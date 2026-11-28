@@ -958,7 +958,7 @@ fn masked_frame(first: u8, payload: &[u8]) -> Vec<u8> {
     match payload.len() {
         len @ 0..=125 => out.push(0x80 | len as u8),
         len => {
-            out.push(0x80 | 126);
+            out.push(0x80 | 0x7e);
             out.extend_from_slice(&(len as u16).to_be_bytes());
         }
     }

@@ -148,7 +148,7 @@ pub(super) fn frame_bytes(opcode: u8, payload: &[u8], mask: Option<[u8; 4]>) -> 
     match payload.len() {
         len @ 0..=125 => out.push(bit | len as u8),
         len @ 126..=0xffff => {
-            out.push(bit | 126);
+            out.push(bit | 0x7e);
             out.extend_from_slice(&(len as u16).to_be_bytes());
         }
         len => {
@@ -769,7 +769,7 @@ mod tests {
         match payload.len() {
             len @ 0..=125 => out.push(0x80 | len as u8),
             len @ 126..=0xffff => {
-                out.push(0x80 | 126);
+                out.push(0x80 | 0x7e);
                 out.extend_from_slice(&(len as u16).to_be_bytes());
             }
             len => {
