@@ -57,6 +57,9 @@ Each crate in `Cargo.toml` and why a few lines of our own would not do:
 
 - The code explains itself. Comments are for `unsafe` blocks and for the rare place where the reason cannot be seen from the code.
 - Add a test for every new user-facing error message, checking its wording and the line it points at.
+- An error starts with a lowercase word and ends without a period.
+- It names the value that was wrong and the line it happened on.
+- A mismatch reads `expected X, got Y`; a reason that is not a mismatch names what is missing in the same voice.
 - Every snippet in the README, `docs/` and `book/` is run by `scripts/check-docs.py`, so an example that stops working fails the commit. Write examples as complete programs.
 - Benchmarks are rerun with `python3 scripts/bench.py`, which rewrites the tables in the README and docs/benchmarks.md. Do not edit those tables by hand.
 
