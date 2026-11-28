@@ -155,7 +155,7 @@ fn test_files(paths: &[String]) {
                 process::exit(1);
             }
         };
-        let lex = if path.ends_with("prelude.kp") {
+        let lex = if source == khipu::stdlib::PRELUDE {
             lexer::lex_prelude
         } else {
             lexer::lex
