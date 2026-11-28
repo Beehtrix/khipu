@@ -808,10 +808,6 @@ pub fn begin_shutdown() {
     shutdown_flag().store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-pub fn reset_shutdown() {
-    shutdown_flag().store(false, std::sync::atomic::Ordering::SeqCst);
-}
-
 pub fn drain(max: Duration) {
     let start = Instant::now();
     while ACTIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 && start.elapsed() < max {
