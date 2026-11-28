@@ -270,11 +270,26 @@ mod tests {
 
     #[test]
     fn response_header_injection_and_bad_names_are_rejected() {
-        assert!(respond_once(200.0, "", vec![(Rc::from("x"), Value::str("a\r\nb"))]).is_err());
-        assert!(respond_once(200.0, "", vec![(Rc::from("x\r\ny"), Value::str("a"))]).is_err());
-        assert!(respond_once(200.0, "", vec![(Rc::from("x y"), Value::str("a"))]).is_err());
-        assert!(respond_once(200.0, "", vec![(Rc::from("x:"), Value::str("a"))]).is_err());
-        assert!(respond_once(200.0, "", vec![(Rc::from(""), Value::str("a"))]).is_err());
+        assert_eq!(
+            respond_once(200.0, "", vec![(Rc::from("x"), Value::str("a\r\nb"))]).unwrap_err(),
+            "header 'x' contains a line break"
+        );
+        assert_eq!(
+            respond_once(200.0, "", vec![(Rc::from("x\r\ny"), Value::str("a"))]).unwrap_err(),
+            "header 'x\r\ny' contains a line break"
+        );
+        assert_eq!(
+            respond_once(200.0, "", vec![(Rc::from("x y"), Value::str("a"))]).unwrap_err(),
+            "header 'x y' is not a valid header name"
+        );
+        assert_eq!(
+            respond_once(200.0, "", vec![(Rc::from("x:"), Value::str("a"))]).unwrap_err(),
+            "header 'x:' is not a valid header name"
+        );
+        assert_eq!(
+            respond_once(200.0, "", vec![(Rc::from(""), Value::str("a"))]).unwrap_err(),
+            "header '' is not a valid header name"
+        );
     }
 
     #[test]
@@ -297,7 +312,17 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("text/plain"), "{text}");
-        assert!(respond_once(99.0, "", vec![]).is_err());
-        assert!(respond_once(600.0, "", vec![]).is_err());
+        assert_eq!(
+            respond_once(99.0, "", vec![]).unwrap_err(),
+            "a response status must be from 100 to 599, got 99"
+        );
+        assert_eq!(
+            respond_once(600.0, "", vec![]).unwrap_err(),
+            "a response status must be from 100 to 599, got 600"
+        );
+        assert_eq!(
+            super::response_parts(&Value::Number(1.0)).unwrap_err(),
+            "a handler must return a Response, got number"
+        );
     }
 }
