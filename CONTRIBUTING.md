@@ -33,6 +33,23 @@ KHIPU_FUZZ=100000 cargo test --release --test fuzz -- --ignored
 
 Every user-facing error message has a test that checks its wording and the line it points at. `unsafe` appears at 23 sites, each with one comment saying why it holds: four blocks in `src/jit.rs` (growing a list through the handle the boundary holds borrowed, turning a compiled function pointer into the callable we declared, and two test calls), three in `src/native.rs` (calling compiled code, the wasm import declaration and its use), nine system calls in `src/poll.rs` (`kqueue`, `epoll`, `close` and `poll`), and the seven `#[unsafe(no_mangle)]` exports in `src/wasm.rs`. The list handle and the global buffer are described in `experiments/2-typed-aot.md`: the boundary holds the list borrowed mutably for the call and checks the buffer against the types the code was compiled for, so both stay. The JIT and WebAssembly tests compare every compiled function with the interpreter, and the playground build exercises the exports.
 
+## Time to commit
+
+Measured on 2026-11-28 on an Apple M5 with 10 cores, macOS 27.2 arm64, rustc 1.100.0, Python 3.15.2; the per-test times came from `cargo +nightly test -- -Z unstable-options --report-time` (nightly 1.97). The pre-commit hook took 43.80, 43.75 and 43.98 seconds in three end-to-end runs, so a commit costs about 44 seconds once everything is built.
+
+| Step | Wall time |
+|---|---|
+| roadmap sync | 0.04 s |
+| `cargo fmt --check` | 0.16 s |
+| `cargo clippy --all-targets -D warnings` | 0.55 s |
+| `cargo test` | 10.35 s |
+| `cargo build --release` | 31.54 s |
+| `khipu fmt --check` on examples and benchmarks | 0.14 s |
+| `khipu test examples/testing.kp` | 0.01 s |
+| `scripts/check-docs.py` | 1.07 s |
+
+`cargo test` alone takes about 10 seconds: the library binary 2.62 s for 202 tests, `tests/fuzz.rs` 1.44 s, `tests/native_memory.rs` 1.35 s, `tests/http_fuzz.rs` 1.31 s, `tests/wasm_kernels.rs` 0.13 s, and the binary and doc-test targets 0.00 s. The five slowest individual tests in the report-time run were `http::tests::a_slow_handler_does_not_delay_the_others` 2.112 s, `malformed_requests_never_crash_or_hang_the_server` 1.275 s, `http::tests::the_websocket_client_compresses_and_answers_pings_kept_alive` 1.216 s, `mutated_programs_never_crash` 1.004 s and `http::tests::keep_alive_reuses_a_connection_and_pipelining_is_answered_in_order` 0.966 s. The release build dominates the hook; the two tests that bind fixed ports can lose a race with another process, in which case rerun the commit rather than changing the test.
+
 ## Dependencies
 
 Each crate in `Cargo.toml` and why a few lines of our own would not do:
