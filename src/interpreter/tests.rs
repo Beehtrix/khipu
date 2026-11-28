@@ -1,39 +1,6 @@
 use super::{Interpreter, Value};
-use crate::error::Error;
+use crate::testing::{boolean, error, error_within, number, run, run_files, run_in, string};
 use crate::{lexer::lex, parser::Parser};
-
-fn run(source: &str) -> Result<Option<Value>, Error> {
-    let program = Parser::new(lex(source)?).parse_program()?;
-    Interpreter::new().run_main(&program)
-}
-
-fn number(source: &str) -> f64 {
-    match run(source).unwrap() {
-        Some(Value::Number(n)) => n,
-        other => panic!("expected a number, got {other:?}"),
-    }
-}
-
-fn boolean(source: &str) -> bool {
-    match run(source).unwrap() {
-        Some(Value::Bool(b)) => b,
-        other => panic!("expected a bool, got {other:?}"),
-    }
-}
-
-fn error(source: &str) -> Error {
-    run(source).unwrap_err()
-}
-
-fn error_within(source: &'static str, seconds: u64) -> Error {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(run(source).unwrap_err());
-    });
-    receiver
-        .recv_timeout(std::time::Duration::from_secs(seconds))
-        .expect("the program did not fail in time: a task from another test may still be live")
-}
 
 #[test]
 fn respects_precedence_and_parentheses() {
@@ -1541,11 +1508,6 @@ fn the_websocket_client_times_out_on_a_silent_peer() {
     );
 }
 
-fn run_in(interpreter: &mut Interpreter, source: &str) -> Result<Option<Value>, Error> {
-    let program = Parser::new(lex(source)?).parse_program()?;
-    interpreter.run(&program)
-}
-
 #[test]
 fn a_kernel_that_fails_after_a_list_write_raises_without_writing_twice() {
     let mut interpreter = Interpreter::new();
@@ -2222,13 +2184,6 @@ fn reports_errors_inside_blocks_on_their_own_line() {
     assert_eq!(error("let a = 1\nif true {\n  print(nope)\n}").line, 3);
 }
 
-fn string(source: &str) -> String {
-    match run(source).unwrap() {
-        Some(Value::Str(s)) => s.to_string(),
-        other => panic!("expected a string, got {other:?}"),
-    }
-}
-
 #[test]
 fn joins_and_compares_strings() {
     assert_eq!(string(r#""Hello, " + "world""#), "Hello, world");
@@ -2574,19 +2529,6 @@ fn none_is_not_falsy_or_a_number() {
         "cannot read field 'city' of none, use '?.city' if it might be none"
     );
     assert_eq!(error("5?.x").message, "cannot read field 'x' of number");
-}
-
-fn run_files(name: &str, files: &[(&str, &str)]) -> Result<Option<Value>, Error> {
-    let dir = std::env::temp_dir().join(format!("khipu-test-{}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for (file, source) in files {
-        std::fs::write(dir.join(file), source).unwrap();
-    }
-    let main = std::fs::read_to_string(dir.join("main.kp")).unwrap();
-    let program = Parser::new(lex(&main)?).parse_program()?;
-    let result = Interpreter::in_dir(&dir).run(&program);
-    std::fs::remove_dir_all(&dir).unwrap();
-    result
 }
 
 const GEOMETRY: &str = "let pi = 3\nfn area(r) {\n  return pi * r * r\n}\n";

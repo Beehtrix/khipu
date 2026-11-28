@@ -17,6 +17,8 @@ pub mod parser;
 pub mod poll;
 pub mod stdlib;
 pub mod task;
+#[cfg(test)]
+mod testing;
 pub mod value;
 pub mod vm;
 pub mod wasmgen;
