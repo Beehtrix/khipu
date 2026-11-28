@@ -1,142 +1,210 @@
-fn string#len(self: string) -> number {
+fn string#len(self: string) -> number
+    example "abc".len() == 3
+{
     return len(self)
 }
 
-fn string#is_empty(self: string) -> bool {
+fn string#is_empty(self: string) -> bool
+    example "" .is_empty() == true
+{
     return len(self) == 0
 }
 
-fn string#upper(self: string) -> string {
+fn string#upper(self: string) -> string
+    example "ab".upper() == "AB"
+{
     return upper#(self)
 }
 
-fn string#lower(self: string) -> string {
+fn string#lower(self: string) -> string
+    example "AB".lower() == "ab"
+{
     return lower#(self)
 }
 
-fn string#trim(self: string) -> string {
+fn string#trim(self: string) -> string
+    example " a ".trim() == "a"
+{
     return trim#(self)
 }
 
-fn string#split(self: string, separator: string) -> list<string> {
+fn string#split(self: string, separator: string) -> list<string>
+    example "a,b".split(",").len() == 2
+{
     return split#(self, separator)
 }
 
-fn string#lines(self: string) -> list<string> {
+fn string#lines(self: string) -> list<string>
+    example "a\nb".lines().len() == 2
+{
     return lines#(self)
 }
 
-fn string#chars(self: string) -> list<string> {
+fn string#chars(self: string) -> list<string>
+    example "ab".chars().len() == 2
+{
     return chars#(self)
 }
 
-fn string#contains(self: string, part: string) -> bool {
+fn string#contains(self: string, part: string) -> bool
+    example "abc".contains("b") == true
+{
     return contains#(self, part)
 }
 
-fn string#starts_with(self: string, part: string) -> bool {
+fn string#starts_with(self: string, part: string) -> bool
+    example "abc".starts_with("ab") == true
+{
     return starts_with#(self, part)
 }
 
-fn string#ends_with(self: string, part: string) -> bool {
+fn string#ends_with(self: string, part: string) -> bool
+    example "abc".ends_with("bc") == true
+{
     return ends_with#(self, part)
 }
 
-fn string#replace(self: string, old: string, new: string) -> string {
+fn string#replace(self: string, old: string, new: string) -> string
+    example "a-b".replace("-", "+") == "a+b"
+{
     return replace#(self, old, new)
 }
 
-fn string#index_of(self: string, part: string) -> number? {
+fn string#index_of(self: string, part: string) -> number?
+    example "abc".index_of("b") == 1
+{
     return index_of#(self, part)
 }
 
-fn string#slice(self: string, start: number, end: number) -> string {
+fn string#slice(self: string, start: number, end: number) -> string
+    example "abcd".slice(1, 3) == "bc"
+{
     return slice#(self, start, end)
 }
 
-fn string#repeat(self: string, count: number) -> string {
+fn string#repeat(self: string, count: number) -> string
+    example "ab".repeat(2) == "abab"
+{
     return repeat#(self, count)
 }
 
-fn string#to_number(self: string) -> number? {
+fn string#to_number(self: string) -> number?
+    example "12.5".to_number() == 12.5
+{
     return to_number#(self)
 }
 
-fn string#to_bytes(self: string) -> bytes {
+fn string#to_bytes(self: string) -> bytes
+    example "hi".to_bytes().len() == 2
+{
     return string_bytes#(self)
 }
 
-fn bytes(values: list<number>) -> bytes {
+fn bytes(values: list<number>) -> bytes
+    example bytes([104, 105]).len() == 2
+{
     return bytes_from#(values)
 }
 
-fn channel#protocol(self: channel) -> string? {
+fn channel#protocol(self: channel) -> string?
+    example channel().protocol() == none
+{
     return websocket_protocol#(self)
 }
 
-fn bytes#len(self: bytes) -> number {
+fn bytes#len(self: bytes) -> number
+    example bytes([1, 2]).len() == 2
+{
     return len(self)
 }
 
-fn bytes#slice(self: bytes, start: number, end: number) -> bytes {
+fn bytes#slice(self: bytes, start: number, end: number) -> bytes
+    example bytes([1, 2, 3]).slice(1, 3).len() == 2
+{
     return slice#(self, start, end)
 }
 
-fn bytes#to_string(self: bytes) -> string? {
+fn bytes#to_string(self: bytes) -> string?
+    example bytes([104, 105]).to_string() == "hi"
+{
     return bytes_text#(self)
 }
 
-fn string#to_string(self: string) -> string {
+fn string#to_string(self: string) -> string
+    example "a".to_string() == "a"
+{
     return self
 }
 
-fn number#to_string(self: number) -> string {
+fn number#to_string(self: number) -> string
+    example (2.5).to_string() == "2.5"
+{
     return to_string#(self)
 }
 
-fn number#sqrt(self: number) -> number {
+fn number#sqrt(self: number) -> number
+    example (4.0).sqrt() == 2
+{
     return math#("sqrt", self)
 }
 
-fn number#floor(self: number) -> number {
+fn number#floor(self: number) -> number
+    example (2.7).floor() == 2
+{
     return math#("floor", self)
 }
 
-fn number#ceil(self: number) -> number {
+fn number#ceil(self: number) -> number
+    example (2.1).ceil() == 3
+{
     return math#("ceil", self)
 }
 
-fn number#round(self: number) -> number {
+fn number#round(self: number) -> number
+    example (2.5).round() == 3
+{
     return math#("round", self)
 }
 
-fn number#abs(self: number) -> number {
+fn number#abs(self: number) -> number
+    example (-2.5).abs() == 2.5
+{
     return math#("abs", self)
 }
 
-fn number#pow(self: number, exponent: number) -> number {
+fn number#pow(self: number, exponent: number) -> number
+    example (2.0).pow(3) == 8
+{
     return math2#("pow", self, exponent)
 }
 
-fn number#min(self: number, other: number) -> number {
+fn number#min(self: number, other: number) -> number
+    example (3.0).min(2.0) == 2
+{
     if other < self {
         return other
     }
     return self
 }
 
-fn number#max(self: number, other: number) -> number {
+fn number#max(self: number, other: number) -> number
+    example (3.0).max(2.0) == 3
+{
     if other > self {
         return other
     }
     return self
 }
 
-fn number#clamp(self: number, low: number, high: number) -> number {
+fn number#clamp(self: number, low: number, high: number) -> number
+    example (5.0).clamp(0, 3) == 3
+{
     return self.max(low).min(high)
 }
 
-fn bool#to_string(self: bool) -> string {
+fn bool#to_string(self: bool) -> string
+    example true.to_string() == "true"
+{
     return to_string#(self)
 }
 
