@@ -4,6 +4,7 @@ use crate::error::Error;
 use crate::parser::{
     Arm, ArmBody, Block, EnumDecl, Expr, Import, Op, Pattern, Stmt, StructDecl, Type,
 };
+use crate::value::expected;
 
 struct Function {
     name: String,
@@ -671,7 +672,7 @@ impl Checker {
             },
             Expr::Negate(inner) => match self.expression(inner)? {
                 Type::Number | Type::Any | Type::Param(_) => Type::Number,
-                other => return self.fail(format!("'-' needs a number, got {other}")),
+                other => return self.fail(expected("'-'", "a number", &other.to_string())),
             },
             Expr::Not(inner) => match self.expression(inner)? {
                 Type::Bool | Type::Any | Type::Param(_) => Type::Bool,

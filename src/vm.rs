@@ -13,7 +13,7 @@ use crate::parser::{Op, Parser};
 use crate::task;
 use crate::value::{
     Closure, EnumValue, FieldCache, Fields, GlobalStore, Globals, Instance, NumberStyle, Record,
-    StructDef, Value, binary, equal, write_number,
+    StructDef, Value, binary, equal, expected, write_number,
 };
 
 const MAX_FRAMES: usize = 10_000;
@@ -614,7 +614,7 @@ impl Vm {
                     Code::NotEqual => numbers!(Op::NotEqual, |x, y| Value::Bool(x != y)),
                     Code::Negate => match self.stack.pop().expect("operand") {
                         Value::Number(n) => self.stack.push(Value::Number(-n)),
-                        other => fail!(format!("'-' needs a number, got {}", other.type_name())),
+                        other => fail!(expected("'-'", "a number", other.type_name())),
                     },
                     Code::Not => match self.stack.pop().expect("operand") {
                         Value::Bool(b) => self.stack.push(Value::Bool(!b)),

@@ -464,17 +464,21 @@ impl Value {
     }
 }
 
+pub(crate) fn expected(what: &str, want: &str, found: &str) -> String {
+    format!("{what} needs {want}, got {found}")
+}
+
 pub(crate) fn expect_text(value: &Value, what: &str) -> Result<String, String> {
     match value {
         Value::Str(text) => Ok(text.to_string()),
-        other => Err(format!("{what} needs a string, got {}", other.type_name())),
+        other => Err(expected(what, "a string", other.type_name())),
     }
 }
 
 pub(crate) fn expect_number(value: &Value, what: &str) -> Result<f64, String> {
     match value {
         Value::Number(n) => Ok(*n),
-        other => Err(format!("{what} needs a number, got {}", other.type_name())),
+        other => Err(expected(what, "a number", other.type_name())),
     }
 }
 
