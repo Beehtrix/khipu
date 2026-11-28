@@ -640,7 +640,7 @@ impl Hub {
                 Some(config) => match rustls::ServerConnection::new(Arc::clone(config)) {
                     Ok(conn) => Box::new(rustls::StreamOwned::new(conn, tcp)),
                     Err(error) => {
-                        eprintln!("TLS handshake setup failed: {error}");
+                        eprintln!("a TLS handshake failed: {error}");
                         continue;
                     }
                 },

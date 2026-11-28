@@ -162,7 +162,7 @@ fn json_stringify(args: &[Value]) -> Result<Value, String> {
 
 #[cfg(target_arch = "wasm32")]
 fn unavailable(_: &[Value]) -> Result<Value, String> {
-    Err("HTTP is not available in the playground".to_string())
+    Err("Http is not available in the playground".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]

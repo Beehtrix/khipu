@@ -2,6 +2,40 @@ use crate::testing::{error, error_within, number, run, string};
 use crate::value::Value;
 
 #[test]
+fn the_http_natives_name_the_call_that_failed() {
+    assert_eq!(
+        super::serve(&[Value::Number(0.0)]).unwrap_err(),
+        "Http.serve needs a port from 1 to 65535, got 0"
+    );
+    assert_eq!(
+        super::serve(&[Value::Number(8080.0)]).unwrap_err(),
+        "Http.serve needs a handler"
+    );
+    assert_eq!(
+        super::serve(&[Value::Number(8080.0), Value::Number(1.0)]).unwrap_err(),
+        "Http.serve needs a function to handle requests"
+    );
+    assert_eq!(
+        super::serve_tls(&[Value::Number(0.0)]).unwrap_err(),
+        "Http.serve_tls needs a port from 1 to 65535, got 0"
+    );
+    let tls = [
+        Value::Number(8080.0),
+        Value::str(""),
+        Value::str(""),
+        Value::Number(1.0),
+    ];
+    assert_eq!(
+        super::serve_tls(&tls[..3]).unwrap_err(),
+        "Http.serve_tls needs a handler"
+    );
+    assert_eq!(
+        super::serve_tls(&tls).unwrap_err(),
+        "Http.serve_tls needs a function to handle requests"
+    );
+}
+
+#[test]
 fn numbers_use_one_formatter_in_text_json_and_interpolation() {
     assert_eq!(
         string("let n = 0.1 + 0.2\n\"${n}|${n.to_string()}|${Json.stringify(n)}\""),
