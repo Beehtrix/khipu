@@ -185,7 +185,7 @@ Before the documentation is written, the code it describes is made small. Every 
 - [x] One of each: duplicated helpers merged so each job has one function (encoding in `src/web.rs` and `src/http.rs`, number formatting, error construction, request parsing)
 - [x] Files by concern: `src/interpreter.rs` and `src/http.rs` split so a file is one thing, with tests beside the code they test
 - [x] Dependencies: every crate in `Cargo.toml` justified in a line in CONTRIBUTING.md, `cargo audit` clean, and nothing kept for one call that a few lines could do
-- [ ] Error messages in one voice and shape across the parser, checker, VM and HTTP, each one tested
+- [ ] Error messages in one voice and shape across the parser, checker, VM and HTTP, each one tested (voice written in CONTRIBUTING.md and the parser found-to-got family done; the checker should-be family and the other families are left because the book and docs print their current wording)
 - [ ] Every `unsafe` block in `src/jit.rs`, `src/native.rs` and `src/wasm.rs` states the invariant it relies on, and the ones that can go are gone
 - [x] Clippy at `pedantic` reviewed: fixed, or allowed in one place with the reason next to it
 - [ ] `src/prelude.kp` without dead or duplicated functions, every function with an `example`
