@@ -23,6 +23,8 @@ git config core.hooksPath .githooks
 
 Each commit then syncs the roadmap progress and runs `cargo fmt --check`, `cargo clippy`, `cargo test`, `khipu fmt --check` on every `.kp` file and `khipu test`. If any of them fail, the commit is stopped.
 
+`cargo audit` runs in CI only, because it needs the advisory database; run it locally before adding or changing a crate.
+
 `cargo test` checks the WebAssembly backend by running the emitted module in `node`, when it is installed, and includes a short fuzz run: `tests/fuzz.rs` mutates the examples and benchmarks into thousands of broken programs and checks that lexing, parsing, formatting, checking and running them never crashes or hangs. For a longer run:
 
 ```bash
