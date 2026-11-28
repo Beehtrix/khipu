@@ -1,0 +1,237 @@
+use crate::interpreter::Interpreter;
+use crate::testing::{boolean, error, number, run_files, run_in, string};
+use crate::value::Value;
+
+#[test]
+fn a_kernel_that_fails_after_a_list_write_raises_without_writing_twice() {
+    let mut interpreter = Interpreter::new();
+    run_in(
+            &mut interpreter,
+            "let xs = [0, 0, 0]\nfn bump(xs: list<number>, at: number) -> number {\n    xs[0] = xs[0] + 1\n    return xs[at]\n}\nfor i in range(100) {\n    bump(xs, 1)\n}\nxs[0] = 0",
+        )
+        .unwrap();
+    let error = run_in(&mut interpreter, "bump(xs, 5)").unwrap_err();
+    assert_eq!(error.message, "index 5 is out of range, the length is 3");
+    assert_eq!(error.line, 4);
+    let error = run_in(&mut interpreter, "bump(xs, 0.5)").unwrap_err();
+    assert_eq!(error.message, "index must be a whole number, got 0.5");
+    match run_in(&mut interpreter, "xs[0]").unwrap() {
+        Some(Value::Number(n)) => assert_eq!(n, 2.0, "the write before the failure ran twice"),
+        other => panic!("expected a number, got {other:?}"),
+    }
+    let error = run_in(
+            &mut interpreter,
+            "fn fill(xs: list<number>, n: number) -> number {\n    xs[1] = xs[1] + 1\n    let total = 0\n    for i in range(n) {\n        total = total + i\n    }\n    return total\n}\nfor i in range(100) {\n    fill(xs, 1)\n}\nxs[1] = 0\nfill(xs, 1.5)",
+        )
+        .unwrap_err();
+    assert_eq!(error.message, "range needs whole numbers");
+    assert_eq!(error.line, 4);
+    match run_in(&mut interpreter, "xs[1]").unwrap() {
+        Some(Value::Number(n)) => assert_eq!(n, 1.0, "the write before the failure ran twice"),
+        other => panic!("expected a number, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_kernel_that_fails_after_a_push_raises_without_pushing_twice() {
+    let mut interpreter = Interpreter::new();
+    run_in(
+            &mut interpreter,
+            "let xs = [0]\nfn grow(xs: list<number>, at: number) -> number {\n    push(xs, 7)\n    return xs[at]\n}\nfor i in range(100) {\n    grow(xs, 0)\n}",
+        )
+        .unwrap();
+    let error = run_in(&mut interpreter, "grow(xs, 500)").unwrap_err();
+    assert_eq!(
+        error.message,
+        "index 500 is out of range, the length is 102"
+    );
+    assert_eq!(error.line, 4);
+    match run_in(&mut interpreter, "len(xs)").unwrap() {
+        Some(Value::Number(n)) => assert_eq!(n, 102.0, "the push before the failure ran twice"),
+        other => panic!("expected a number, got {other:?}"),
+    }
+    let error = run_in(
+            &mut interpreter,
+            "let flags = []\nlet seen = 0\nfor i in range(10) {\n    push(flags, i % 2 == 0)\n    if flags[i * 2] {\n        seen = seen + 1\n    }\n}",
+        )
+        .unwrap_err();
+    assert_eq!(error.message, "index 2 is out of range, the length is 2");
+    assert_eq!(error.line, 5);
+    match run_in(&mut interpreter, "\"${flags} ${seen}\"").unwrap() {
+        Some(Value::Str(text)) => assert_eq!(text.as_str(), "[true, false] 1"),
+        other => panic!("expected a string, got {other:?}"),
+    }
+}
+
+#[test]
+fn native_code_reads_and_writes_number_and_bool_globals() {
+    let program = "let counter = 0\nlet flag = false\nfn bump() {\n    counter = counter + 1\n}\nfn toggle() {\n    flag = !flag\n}\nfn read() -> number {\n    return counter * 2\n}\nlet i = 0\nwhile i < 1000 {\n    bump()\n    toggle()\n    i = i + 1\n}\nlet r = none\nfor k in range(100) {\n    r = bump()\n}\nlet total = 0\nfn add(n: number) {\n    total = total + n\n}\nfor j in range(10) {\n    add(j)\n    total = total + 1\n}\n\"${counter} ${flag} ${read()} ${r} ${total}\"";
+    assert_eq!(string(program), "1100 false 2200 none 55");
+
+    let mut interpreter = Interpreter::new();
+    run_in(
+            &mut interpreter,
+            "let count = 0\nlet xs = [1, 2]\nfn step(xs: list<number>, at: number) -> number {\n    count = count + 1\n    return xs[at]\n}\nfn mark(xs: list<number>, at: number) -> number {\n    count = count + 1\n    xs[0] = xs[0] + 1\n    return xs[at]\n}\nfor i in range(100) {\n    step(xs, 0)\n    mark(xs, 1)\n}\ncount = 0",
+        )
+        .unwrap();
+    let error = run_in(&mut interpreter, "step(xs, 7)").unwrap_err();
+    assert_eq!(
+        (error.line, error.message.as_str()),
+        (5, "index 7 is out of range, the length is 2")
+    );
+    let error = run_in(&mut interpreter, "mark(xs, 7)").unwrap_err();
+    assert_eq!(
+        (error.line, error.message.as_str()),
+        (10, "index 7 is out of range, the length is 2")
+    );
+    match run_in(&mut interpreter, "\"${count} ${xs[0]}\"").unwrap() {
+        Some(Value::Str(text)) => assert_eq!(text.as_str(), "2 102"),
+        other => panic!("expected a string, got {other:?}"),
+    }
+}
+
+#[test]
+fn records_in_native_code_keep_their_fields_and_their_errors() {
+    let program = "fn point(x, y) {\n    return { x: x, y: y }\n}\nfn flagged(n: number) {\n    if n > 2 {\n        return { big: true, n: n }\n    }\n    return { big: false, n: n }\n}\nlet total = 0\nfor i in range(200) {\n    let p = point(i, i + 1)\n    total = total + p.x + p.y * 2\n}\nlet shape = { x: 3, y: 4, name: \"p\" }\nlet area = 0\nlet k = 0\nwhile k < 100 {\n    area = area + shape.x * shape.y\n    k = k + 1\n}\nlet last = point(1, 2)\nfor i in range(100) {\n    last = point(i, 7)\n}\nlet small = flagged(1)\nfor i in range(100) {\n    small = flagged(i % 3)\n}\nlet moved = { x: 1 }\nfor i in range(100) {\n    moved.x = moved.x + 1\n}\n\"${total} ${area} ${last} ${last.x + last.y} ${small} ${flagged(9).big} ${moved}\"";
+    assert_eq!(
+        string(program),
+        "60100 1200 {x: 99, y: 7} 106 {big: false, n: 0} true {x: 101}"
+    );
+    let missing = error(
+        "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        t = t + r.x\n    }\n    return t\n}\nlet fine = sum({ x: 2 })\nsum({ y: 2 })",
+    );
+    assert_eq!(missing.line, 4);
+    assert!(missing.message.contains("x"), "{}", missing.message);
+    let changed = "fn sum(r: record) -> number {\n    let t = 0\n    for i in range(100) {\n        if r.on {\n            t = t + 1\n        }\n    }\n    return t\n}\nlet r = { on: true }\nlet first = sum(r)\nr.on = false\n\"${first} ${sum(r)}\"";
+    assert_eq!(string(changed), "100 0");
+}
+
+#[test]
+fn native_code_shares_a_struct_the_way_the_interpreter_does() {
+    let program = "struct P {\n    x: number,\n}\nfn f(n: number) -> number {\n    let p = P { x: n }\n    let q = p\n    q.x = 5\n    return p.x\n}\nfn set(p: P) -> number {\n    p.x = 7\n    return p.x\n}\nfn same(p: P) -> P {\n    return p\n}\nlet t = 0\nlet shared = P { x: 0 }\nlet other = shared\nfor i in range(200) {\n    t = t + f(1) + set(shared)\n    other = same(shared)\n}\nother.x = 9\n\"${t} ${shared.x}\"";
+    assert_eq!(string(program), "2400 9");
+}
+
+#[test]
+fn native_loops_grow_and_walk_lists_like_the_interpreter() {
+    let program = "let xs = []\nfor i in range(100) {\n    push(xs, i * 2)\n}\nlet flags = []\nfor i in range(10) {\n    push(flags, i % 3 == 0)\n}\nflags[1] = true\nlet total = 0\nfor x in xs {\n    total = total + x\n}\nlet count = 0\nfor flag in flags {\n    if flag {\n        count = count + 1\n    }\n}\nlet live = [1]\nlet steps = 0\nfor x in live {\n    if x < 5 {\n        push(live, x + 1)\n    }\n    steps = steps + 1\n}\n\"${total} ${count} ${flags} ${steps} ${live}\"";
+    assert_eq!(
+        string(program),
+        "9900 5 [true, true, false, true, false, false, true, false, false, true] 5 [1, 2, 3, 4, 5]"
+    );
+    let redefined = "let push = fn(xs: list<number>, n: number) {\n    print(n)\n}\nlet xs = [0]\nfor i in range(3) {\n    push(xs, i)\n}\nlen(xs)";
+    assert_eq!(number(redefined), 1.0);
+}
+
+#[test]
+fn hot_numeric_functions_run_natively_and_fall_back_when_needed() {
+    let program = "fn add(a, b) {\n    return a + b\n}\nfn sum_to(n: number) -> number {\n    let total = 0\n    let i = 0\n    while i <= n {\n        total = add(total, i)\n        i = i + 1\n    }\n    return total\n}\nlet seen = 0\nfor i in range(200) {\n    seen = seen + add(i, 1) + sum_to(10)\n}\n\"${seen} ${add(\"a\", \"b\")} ${sum_to(100000)}\"";
+    assert_eq!(string(program), "31100 ab 5000050000");
+
+    let swapped = "fn step(n: number) -> number {\n    return n + 1\n}\nlet total = 0\nfor i in range(100) {\n    total = total + step(i)\n}\nstep = fn(n: number) -> number { return n + 2 }\nfor i in range(100) {\n    total = total + step(i)\n}\ntotal";
+    assert_eq!(number(swapped), 5050.0 + 5150.0);
+
+    let deep = error(
+        "fn down(n: number) -> number {\n    if n == 0 {\n        return 0\n    }\n    return down(n - 1) + 1\n}\nlet fine = down(5000)\ndown(50000)",
+    );
+    assert_eq!(
+        (deep.line, deep.message.as_str()),
+        (5, "too much recursion: more than 10000 calls deep")
+    );
+}
+
+#[test]
+fn hot_loops_run_natively_with_the_same_results() {
+    let program = "fn double(n: number) -> number {\n    return n * 2\n}\nlet total = 0\nlet found = false\nlet i = 0\nwhile i < 100000 {\n    i = i + 1\n    if i % 3 == 0 {\n        continue\n    }\n    if i > 90000 && !found {\n        found = true\n    }\n    total = total + double(i) % 7\n    if total > 1000000000 {\n        break\n    }\n}\nlet squares = 0\nfor a in range(1, 300) {\n    for b in range(a) {\n        squares = squares + a * b\n    }\n    a = 0\n}\nlet names = [\"x\"]\nlet seen = 0\nfor name in names {\n    seen = seen + name.len()\n}\nlet mixed = 0\nfor k in range(10) {\n    mixed = mixed + k\n    print(\"\")\n}\n\"${total} ${found} ${i} ${squares} ${seen} ${mixed}\"";
+    assert_eq!(string(program), "199999 true 100000 1001283725 1 45");
+    let tricky = "fn range(n: number) -> list<number> {\n    return [n, n]\n}\nlet total = 0\nfor x in range(5) {\n    total = total + x\n}\nlet shadow = 1\nlet i = 0\nwhile i < 3 {\n    let shadow = 10\n    total = total + shadow\n    i = i + 1\n}\n\"${total} ${shadow}\"";
+    assert_eq!(string(tricky), "40 1");
+}
+
+#[test]
+fn native_code_keeps_every_rule_of_the_interpreter() {
+    let fractional = error(
+        "fn total(n) {\n    let t = 0\n    for i in range(n) {\n        t = t + i\n    }\n    return t\n}\nlet fine = total(4)\ntotal(2.5)",
+    );
+    assert_eq!(
+        (fractional.line, fractional.message.as_str()),
+        (3, "range needs whole numbers")
+    );
+    assert_eq!(
+        error("let t = 0\nfor i in range(1 / 0) {\n    t = t + 1\n}").message,
+        "range needs whole numbers"
+    );
+
+    let alias = "fn square(n: number) -> number {\n    return n * n\n}\nlet sq = square\nfn run() -> number {\n    let t = 0\n    for i in range(10) {\n        t = t + sq(i)\n    }\n    return t\n}\nrun()";
+    assert_eq!(number(alias), 285.0);
+
+    let shadowed = "fn add(a: number, b: number) -> number {\n    return a + b\n}\nfn fold(add: fn(number, number) -> number, n: number) -> number {\n    let t = 0\n    for i in range(n) {\n        t = add(t, i)\n    }\n    return t\n}\nfold(fn(a: number, b: number) -> number { return a * 2 + b }, 5)";
+    assert_eq!(number(shadowed), 26.0);
+
+    let redefined = "fn total(n: number) -> number {\n    let t = 0\n    for i in range(n) {\n        t = t + i\n    }\n    return t\n}\nlet first = total(3)\nlet range = fn(n: number) -> list<number> { return [10, 20] }\n\"${first} ${total(3)}\"";
+    assert_eq!(string(redefined), "3 30");
+
+    let twice = string("let r = { a: none, b: none }\nr.a = r\nr.b = r\n\"${r}\"");
+    assert_eq!(twice, "{a: ..., b: ...}");
+    let chain = "let deep: list = []\nlet other: list = []\nlet a = deep\nlet b = other\nfor _ in range(100) {\n    let inner: list = []\n    push(a, inner)\n    a = inner\n    let next: list = []\n    push(b, next)\n    b = next\n}\ndeep == other";
+    assert!(boolean(chain));
+    assert_eq!(
+            error("let big: list = []\nfor i in range(30) {\n    push(big, i)\n}\npush(big, \"a\")\nbig.sorted()").message,
+            "can only sort numbers or strings, got number and string"
+        );
+    assert_eq!(
+        error("\"abc\".repeat(1000000000000)").message,
+        "repeat would make a string longer than 1 GB"
+    );
+}
+
+#[test]
+fn hot_list_kernels_keep_the_interpreter_rules() {
+    let program = "fn bump(values: list<number>) -> number {\n    values[0] = values[0] + 1\n    return len(values)\n}\nlet xs = [1, 2, 3]\nlet total = 0\nfor n in range(100) {\n    total = total + bump(xs)\n}\n\"${total} ${xs}\"";
+    assert_eq!(string(program), "300 [101, 2, 3]");
+
+    let out_of_range = error(
+        "fn at(values: list<number>, index: number) -> number {\n    return values[index]\n}\nlet xs = [1, 2]\nlet seen = 0\nfor n in range(70) {\n    seen = seen + at(xs, n % 2)\n}\nat(xs, 5)",
+    );
+    assert_eq!(
+        (out_of_range.line, out_of_range.message.as_str()),
+        (2, "index 5 is out of range, the length is 2")
+    );
+
+    let shadowed = "fn len(values: list<number>) -> number {\n    return 7\n}\nfn count(values: list<number>) -> number {\n    return len(values)\n}\nlet xs = [1, 2, 3]\nlet total = 0\nfor n in range(70) {\n    total = total + count(xs)\n}\ntotal";
+    assert_eq!(number(shadowed), 490.0);
+}
+
+#[test]
+fn a_top_level_loop_calls_the_current_definition_of_a_function() {
+    let program = "fn step(n: number) -> number {\n    return n + 1\n}\nlet total = 0\nfor i in range(100) {\n    total = step(total)\n}\nstep = fn(n: number) -> number {\n    return n + 10\n}\nfor i in range(100) {\n    total = step(total)\n}\ntotal";
+    assert_eq!(number(program), 1100.0);
+    let deep = error(
+        "fn down(n: number) -> number {\n    return down(n + 1)\n}\nlet t = 0\nfor i in range(3) {\n    t = t + down(i)\n}",
+    );
+    assert_eq!(deep.line, 2);
+    assert!(
+        deep.message.starts_with("too much recursion"),
+        "{}",
+        deep.message
+    );
+}
+
+#[test]
+fn native_code_uses_the_globals_of_the_module_that_defined_the_function() {
+    let main = "let decoy = 7\nlet second = 9\nimport { bump } from \"counter.kp\"\nlet last = 0\nfor i in range(200) {\n    last = bump()\n}\n\"${last} ${decoy} ${second}\"";
+    let result = run_files(
+        "module-globals",
+        &[
+            (
+                "counter.kp",
+                "let hits = 0\nlet other = 100\nfn bump() -> number {\n    hits = hits + 1\n    other = other - 1\n    return hits\n}\n",
+            ),
+            ("main.kp", main),
+        ],
+    );
+    match result.unwrap() {
+        Some(Value::Str(text)) => assert_eq!(text.as_str(), "200 7 9"),
+        other => panic!("expected a string, got {other:?}"),
+    }
+}

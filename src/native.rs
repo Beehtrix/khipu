@@ -694,3 +694,6 @@ mod backend {
 #[cfg(target_arch = "wasm32")]
 pub use backend::KERNELS;
 pub use backend::{run, targets};
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
