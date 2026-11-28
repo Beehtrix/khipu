@@ -464,6 +464,20 @@ impl Value {
     }
 }
 
+pub(crate) fn expect_text(value: &Value, what: &str) -> Result<String, String> {
+    match value {
+        Value::Str(text) => Ok(text.to_string()),
+        other => Err(format!("{what} needs a string, got {}", other.type_name())),
+    }
+}
+
+pub(crate) fn expect_number(value: &Value, what: &str) -> Result<f64, String> {
+    match value {
+        Value::Number(n) => Ok(*n),
+        other => Err(format!("{what} needs a number, got {}", other.type_name())),
+    }
+}
+
 pub const MAX_DEPTH: usize = 200;
 
 thread_local! {
@@ -936,5 +950,23 @@ mod tests {
     #[test]
     fn values_stay_small() {
         assert_eq!(std::mem::size_of::<super::Value>(), 16);
+    }
+
+    #[test]
+    fn native_arguments_name_what_was_expected_and_found() {
+        use super::{Value, expect_number, expect_text};
+        assert_eq!(expect_text(&Value::str("hi"), "upper").unwrap(), "hi");
+        assert_eq!(
+            expect_text(&Value::Number(2.0), "upper").unwrap_err(),
+            "upper needs a string, got number"
+        );
+        assert_eq!(
+            expect_number(&Value::Number(2.0), "math.sqrt").unwrap(),
+            2.0
+        );
+        assert_eq!(
+            expect_number(&Value::Bool(true), "math.sqrt").unwrap_err(),
+            "math.sqrt needs a number, got bool"
+        );
     }
 }

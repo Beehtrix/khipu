@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::value::{Native, Value, equal};
+use crate::value::{Native, Value, equal, expect_number as number, expect_text as text};
 
 pub const PRELUDE: &str = include_str!("prelude.kp");
 
@@ -63,20 +63,6 @@ pub fn set_args(args: Vec<String>) {
 
 const fn native(name: &'static str, function: fn(&[Value]) -> Result<Value, String>) -> Native {
     Native { name, function }
-}
-
-fn text(value: &Value, what: &str) -> Result<Rc<String>, String> {
-    match value {
-        Value::Str(text) => Ok(Rc::clone(text)),
-        other => Err(format!("{what} needs a string, got {}", other.type_name())),
-    }
-}
-
-fn number(value: &Value, what: &str) -> Result<f64, String> {
-    match value {
-        Value::Number(n) => Ok(*n),
-        other => Err(format!("{what} needs a number, got {}", other.type_name())),
-    }
 }
 
 fn whole(value: &Value, what: &str) -> Result<i64, String> {
@@ -155,7 +141,7 @@ fn replace(args: &[Value]) -> Result<Value, String> {
     let from = text(&args[1], "replace")?;
     let to = text(&args[2], "replace")?;
     if from.is_empty() {
-        return Ok(Value::Str(whole));
+        return Ok(Value::str(&whole));
     }
     Ok(Value::str(&whole.replace(from.as_str(), &to)))
 }

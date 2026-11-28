@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use serde_json::Value as Json;
 
-use crate::value::{Fields, Native, NumberStyle, Value, write_number};
+use crate::value::{Fields, Native, NumberStyle, Value, expect_text as text, write_number};
 
 pub static NATIVES: [Native; 13] = [
     Native {
@@ -58,13 +58,6 @@ pub static NATIVES: [Native; 13] = [
         function: json_stringify,
     },
 ];
-
-fn text(value: &Value, what: &str) -> Result<String, String> {
-    match value {
-        Value::Str(text) => Ok(text.to_string()),
-        other => Err(format!("{what} needs a string, got {}", other.type_name())),
-    }
-}
 
 fn record(pairs: Vec<(String, Value)>) -> Value {
     let fields: Fields = pairs
