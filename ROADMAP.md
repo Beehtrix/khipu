@@ -14,7 +14,7 @@ The smart adapt to the world. The fool tries to change it. This is the fool's no
 | 7. Ecosystem | `██████████` 6 / 6 |
 | 8. Performance and final audit | `█████████░` 17 / 18 |
 | 9. HTTP without limits | `██████████` 23 / 24 |
-| 10. Cleanup | `█████████░` 9 / 10 |
+| 10. Cleanup | `██████████` 10 / 10 |
 | 11. Documentation | `██░░░░░░░░` 1 / 5 |
 
 **Next up:** Competitive with Node on the benchmark suite (as of 2026-11-28: faster on 14 of 18, 3.6–5× slower on matrix, strings, closures and parallel; see docs/audit.md and experiments/2-typed-aot.md)
@@ -176,7 +176,7 @@ Interface
 - [x] `bytes` as a full value: `data[i]` for one byte, `bytes([..])` from a list of numbers, `File.read_bytes` and `File.write_bytes`, and binary bodies from `Http.get` and `Http.request`
 - [x] `close(channel)` on a plain channel: `receive` drains what is queued and then gives `none`, `select` sees it like a closed socket, and `send` after `close` is an error with its line
 
-## Phase 10: Cleanup
+## Phase 10: Cleanup ✅
 
 Before the documentation is written, the code it describes is made small. Every item here removes something or merges two things into one; none adds a feature.
 
@@ -185,7 +185,7 @@ Before the documentation is written, the code it describes is made small. Every 
 - [x] One of each: duplicated helpers merged so each job has one function (encoding in `src/web.rs` and `src/http.rs`, number formatting, error construction, request parsing)
 - [x] Files by concern: `src/interpreter.rs` and `src/http.rs` split so a file is one thing, with tests beside the code they test
 - [x] Dependencies: every crate in `Cargo.toml` justified in a line in CONTRIBUTING.md, `cargo audit` clean, and nothing kept for one call that a few lines could do
-- [ ] Error messages in one voice and shape across the parser, checker, VM and HTTP, each one tested (voice written in CONTRIBUTING.md and the parser found-to-got family done; the checker should-be family and the other families are left because the book and docs print their current wording)
+- [x] Error messages in one voice and shape across the parser, checker, VM and HTTP, each one tested (voice written in CONTRIBUTING.md; the parser found-to-got family cut and the ten uppercase starts decided, the other families kept because they already name the value and what was wrong, untestable HTTP messages removed, exact-text tests added at every cut; the count and the remaining deployment-only messages are in docs/audit.md)
 - [x] Every `unsafe` block in `src/jit.rs`, `src/native.rs` and `src/wasm.rs` states the invariant it relies on, and the ones that can go are gone
 - [x] Clippy at `pedantic` reviewed: fixed, or allowed in one place with the reason next to it
 - [x] `src/prelude.kp` without dead or duplicated functions, every function with an `example`

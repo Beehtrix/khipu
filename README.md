@@ -100,7 +100,7 @@ New to the language? [The Khipu Book](book/README.md) teaches it chapter by chap
 | 7. Ecosystem | `██████████` 6 / 6 |
 | 8. Performance and final audit | `█████████░` 17 / 18 |
 | 9. HTTP without limits | `██████████` 23 / 24 |
-| 10. Cleanup | `█████████░` 9 / 10 |
+| 10. Cleanup | `██████████` 10 / 10 |
 | 11. Documentation | `██░░░░░░░░` 1 / 5 |
 
 **Next up:** Competitive with Node on the benchmark suite (as of 2026-11-28: faster on 14 of 18, 3.6–5× slower on matrix, strings, closures and parallel; see docs/audit.md and experiments/2-typed-aot.md)
