@@ -523,7 +523,7 @@ struct File {
     fn lines(path: string) -> list<string>
         example File.lines("src/prelude.kp").len() > 0
     {
-        return lines#(read_file#(path))
+        return read_file#(path).lines()
     }
 
     fn write(path: string, text: string)
