@@ -576,3 +576,6 @@ fn exit(args: &[Value]) -> Result<Value, String> {
 fn contract(args: &[Value]) -> Result<Value, String> {
     Err(text(&args[0], "contract")?.to_string())
 }
+
+#[cfg(test)]
+mod tests;

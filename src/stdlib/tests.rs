@@ -1,0 +1,177 @@
+use crate::testing::{boolean, error, number, string};
+
+#[test]
+fn has_a_standard_library() {
+    assert_eq!(
+        string(
+            "\"  a,b ,c \".trim().split(\",\").map(fn(s: string) -> string { return s.trim().upper() }).join(\"\")"
+        ),
+        "ABC"
+    );
+    assert_eq!(
+        number(
+            "[3, 1, 2].sorted().reversed()[0] + [4, 5].sum() + [1, 2, 3].reduce(0, fn(a: number, n: number) -> number { return a + n })"
+        ),
+        18.0
+    );
+    assert_eq!(
+        number("[1, 2, 3, 4].filter(fn(n: number) -> bool { return n % 2 == 0 }).len()"),
+        2.0
+    );
+    assert_eq!(
+        string(
+            "[\"bb\", \"a\", \"ccc\"].sort_by(fn(s: string) -> any { return s.len() }).join(\" \")"
+        ),
+        "a bb ccc"
+    );
+    assert_eq!(
+        number("(2).pow(8) + (9.7).floor() + Math.sqrt(9) + (-1).abs()"),
+        269.0
+    );
+    assert_eq!(number("\"khipu\".index_of(\"pu\") ?? -1"), 3.0);
+    assert_eq!(number("\"x\".to_number() ?? -1"), -1.0);
+    assert_eq!(string("\"khipu\".slice(-3, 5)"), "ipu");
+    assert!(boolean(
+        "[1, 2].any(fn(n: number) -> bool { return n > 1 }) && ![1, 2].all(fn(n: number) -> bool { return n > 1 })"
+    ));
+    assert_eq!(
+        number(
+            "let xs = [1, 2]\nxs.push(3)\nxs.insert(0, 0)\nxs.remove(1) + xs.len() + (xs.pop() ?? 0)"
+        ),
+        7.0
+    );
+    assert_eq!(
+        error("[\"a\"].sum()").message,
+        "list.sum needs a list<number>, got list<string>"
+    );
+    assert_eq!(
+        error("\"a\".upper(1)").message,
+        "string.upper expects 0 arguments, got 1"
+    );
+    assert_eq!(
+        error("\"a\".shout()").message,
+        "string has no method 'shout'"
+    );
+    assert_eq!(
+        error("[1].remove(5)").message,
+        "remove index 5 is outside a list of length 1"
+    );
+    assert_eq!(
+        error("(-1).sqrt()").message,
+        "sqrt needs a number of 0 or more, got -1"
+    );
+
+    let folder = std::env::temp_dir().join(format!("khipu-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("notes.txt").display().to_string();
+    let source = format!(
+        "File.write(\"{path}\", \"a\\nb\\n\")\nFile.append(\"{path}\", \"c\")\nlet seen = File.lines(\"{path}\").join(\"\") + File.list(\"{}\").join(\",\")\nFile.delete(\"{path}\")\nif File.exists(\"{path}\") {{\n    seen = \"left behind\"\n}}\nseen",
+        folder.display()
+    );
+    assert_eq!(string(&source), "abcnotes.txt");
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(
+        error("File.read(\"/no/such/khipu/file\")").message,
+        "cannot read /no/such/khipu/file: it does not exist"
+    );
+}
+
+#[test]
+fn bytes_index_build_from_lists_and_go_to_files() {
+    assert_eq!(
+        number("let b = bytes([0, 7, 255])\nb[0] + b[1] + b[2]"),
+        262.0
+    );
+    assert_eq!(number("\"h\u{e9}\".to_bytes()[1]"), 195.0);
+    assert!(boolean("bytes([104, 105]).to_string() == \"hi\""));
+    assert!(boolean("len(bytes([])) == 0"));
+    assert_eq!(
+        error("let b = bytes([1, 2])\nb[2]").message,
+        "index 2 is out of range, the length is 2"
+    );
+    assert_eq!(
+        error("let b = bytes([1, 2])\nb[0.5]").message,
+        "index must be a whole number, got 0.5"
+    );
+    assert_eq!(
+        error("let b = bytes([1])\nb[\"x\"]").message,
+        "index must be a number, got string"
+    );
+    let wide = error("let n = 256\nbytes([1, n])");
+    assert_eq!(
+        (wide.line, wide.message.as_str()),
+        (
+            2,
+            "bytes needs whole numbers from 0 to 255, got 256 at index 1"
+        )
+    );
+    assert_eq!(
+        error("let x: any = [1.5]\nbytes(x)").message,
+        "bytes needs whole numbers from 0 to 255, got 1.5 at index 0"
+    );
+    assert_eq!(
+        error("let x: any = [\"a\"]\nbytes(x)").message,
+        "bytes needs whole numbers from 0 to 255, got \"a\" at index 0"
+    );
+    assert_eq!(
+        error("let x: any = -1\nbytes([x])").message,
+        "bytes needs whole numbers from 0 to 255, got -1 at index 0"
+    );
+    let path = std::env::temp_dir().join(format!("khipu-bytes-{}.bin", std::process::id()));
+    let source = format!(
+        "let all = []\nfor n in range(256) {{\n    push(all, n)\n}}\nFile.write_bytes(\"{0}\", bytes(all))\nlet back = File.read_bytes(\"{0}\")\nlen(back) == 256 && back[200] == 200 && back == bytes(all)",
+        path.display()
+    );
+    assert!(boolean(&source));
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        (0..=255).collect::<Vec<u8>>()
+    );
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        error("File.write_bytes(\"x\", \"text\")").message,
+        "argument 2 of 'File.write_bytes' should be bytes, got string"
+    );
+}
+
+#[test]
+fn optional_struct_fields_may_be_left_out() {
+    let shape = "struct Note {\n    text: string,\n    tag: string?,\n}\n";
+    assert!(boolean(&format!(
+        "{shape}let n = Note {{ text: \"a\" }}\nn.tag == none && Note {{ text: \"a\", tag: \"b\" }}.tag == \"b\""
+    )));
+    assert_eq!(
+        error(&format!("{shape}Note {{ tag: \"b\" }}")).message,
+        "Note is missing field 'text'"
+    );
+    assert!(boolean(
+        "let r = Response { status: 200, body: \"x\", headers: {} }\nr.bytes == none"
+    ));
+}
+
+#[test]
+fn bytes_hold_binary_data_and_convert_to_and_from_strings() {
+    assert_eq!(number("\"héllo\".to_bytes().len()"), 6.0);
+    assert_eq!(
+        string("\"héllo\".to_bytes().slice(0, 3).to_string() ?? \"bad\""),
+        "hé"
+    );
+    assert!(boolean("\"é\".to_bytes().slice(0, 1).to_string() == none"));
+    assert_eq!(number("\"abcdef\".to_bytes().slice(-2, 100).len()"), 2.0);
+    assert!(boolean("\"ab\".to_bytes() == \"ab\".to_bytes()"));
+    assert!(boolean("\"ab\".to_bytes() != \"ba\".to_bytes()"));
+    assert_eq!(string("\"${\"abc\".to_bytes()}\""), "<3 bytes>");
+    assert_eq!(number("let b: bytes = \"xyz\".to_bytes()\nlen(b)"), 3.0);
+    assert_eq!(
+        number("let c = channel()\nsend(c, \"ab\".to_bytes())\nlen(receive(c))"),
+        2.0
+    );
+    assert_eq!(
+        error("let b: bytes = \"x\"").message,
+        "'b' should be bytes, got string"
+    );
+    assert_eq!(
+        error("\"x\".to_bytes() + \"y\"").message,
+        "cannot use '+' on bytes and string, use \"${...}\" to put values inside a string"
+    );
+}
