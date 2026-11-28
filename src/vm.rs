@@ -12,8 +12,8 @@ use crate::lexer::lex;
 use crate::parser::{Op, Parser};
 use crate::task;
 use crate::value::{
-    Closure, EnumValue, FieldCache, Fields, GlobalStore, Globals, Instance, Record, StructDef,
-    Value, binary, equal, write_number,
+    Closure, EnumValue, FieldCache, Fields, GlobalStore, Globals, Instance, NumberStyle, Record,
+    StructDef, Value, binary, equal, write_number,
 };
 
 const MAX_FRAMES: usize = 10_000;
@@ -1051,7 +1051,7 @@ impl Vm {
                             let mut text = String::new();
                             match &*top {
                                 Value::Number(n) => {
-                                    let _ = write_number(&mut text, *n);
+                                    let _ = write_number(&mut text, *n, NumberStyle::Program);
                                 }
                                 other => {
                                     let _ = write!(text, "{other}");
@@ -1067,7 +1067,7 @@ impl Vm {
                             match part {
                                 Value::Str(s) => text.push_str(s),
                                 Value::Number(n) => {
-                                    let _ = write_number(&mut text, *n);
+                                    let _ = write_number(&mut text, *n, NumberStyle::Program);
                                 }
                                 other => {
                                     let _ = write!(text, "{other}");

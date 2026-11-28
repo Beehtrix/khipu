@@ -2,6 +2,21 @@ use crate::testing::{error, error_within, number, run, string};
 use crate::value::Value;
 
 #[test]
+fn numbers_use_one_formatter_in_text_json_and_interpolation() {
+    assert_eq!(
+        string("let n = 0.1 + 0.2\n\"${n}|${n.to_string()}|${Json.stringify(n)}\""),
+        "0.30000000000000004|0.30000000000000004|0.30000000000000004"
+    );
+    assert_eq!(string("Json.stringify(10000000000000000.0)"), "1e+16");
+    assert_eq!(string("Json.stringify(-0.0)"), "0");
+    assert_eq!(string("Json.stringify(1.0 / 10000000000.0)"), "1e-10");
+    assert_eq!(
+        string("Json.stringify(9007199254740992.0)"),
+        "9007199254740992.0"
+    );
+}
+
+#[test]
 fn speaks_json_and_http() {
     assert_eq!(
         string("Json.stringify({ a: [1, 2.5, \"x\", true, none], b: { c: 1 } })"),

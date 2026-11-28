@@ -143,10 +143,10 @@ pub fn tokens_text(tokens: &[Token]) -> String {
         }
         match token {
             Token::Ident(name) => out.push_str(name),
-            Token::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => {
-                out.push_str(&(*n as i64).to_string());
+            Token::Number(n) => {
+                let _ =
+                    crate::value::write_number(&mut out, *n, crate::value::NumberStyle::Program);
             }
-            Token::Number(n) => out.push_str(&n.to_string()),
             Token::Str(text) => out.push_str(&format!("{text:?}")),
             Token::Template(parts) => {
                 out.push('"');

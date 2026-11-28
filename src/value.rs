@@ -551,7 +551,7 @@ impl fmt::Display for Value {
             return write!(f, "...");
         }
         match self {
-            Value::Number(n) => write_number(f, *n),
+            Value::Number(n) => write_number(f, *n, NumberStyle::Program),
             Value::Bool(b) => write!(f, "{b}"),
             Value::None => write!(f, "none"),
             Value::Str(s) => write!(f, "{s}"),
@@ -612,26 +612,40 @@ impl fmt::Debug for Value {
     }
 }
 
-pub fn write_number(out: &mut impl fmt::Write, n: f64) -> fmt::Result {
-    if n.fract() != 0.0 || n.abs() >= 1e15 || (n == 0.0 && n.is_sign_negative()) {
-        return write!(out, "{n}");
-    }
-    let mut digits = [0u8; 20];
-    let mut at = digits.len();
-    let mut rest = (n as i64).unsigned_abs();
-    loop {
-        at -= 1;
-        digits[at] = b'0' + (rest % 10) as u8;
-        rest /= 10;
-        if rest == 0 {
-            break;
+pub enum NumberStyle {
+    Program,
+    Json,
+}
+
+pub fn write_number(out: &mut impl fmt::Write, n: f64, style: NumberStyle) -> fmt::Result {
+    match style {
+        NumberStyle::Json if n.fract() == 0.0 && n.abs() < 9e15 => write!(out, "{}", n as i64),
+        NumberStyle::Json => match serde_json::Number::from_f64(n) {
+            Some(number) => write!(out, "{number}"),
+            None => Err(fmt::Error),
+        },
+        NumberStyle::Program => {
+            if n.fract() != 0.0 || n.abs() >= 1e15 || (n == 0.0 && n.is_sign_negative()) {
+                return write!(out, "{n}");
+            }
+            let mut digits = [0u8; 20];
+            let mut at = digits.len();
+            let mut rest = (n as i64).unsigned_abs();
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (rest % 10) as u8;
+                rest /= 10;
+                if rest == 0 {
+                    break;
+                }
+            }
+            if n < 0.0 {
+                at -= 1;
+                digits[at] = b'-';
+            }
+            out.write_str(std::str::from_utf8(&digits[at..]).expect("digits are ASCII"))
         }
     }
-    if n < 0.0 {
-        at -= 1;
-        digits[at] = b'-';
-    }
-    out.write_str(std::str::from_utf8(&digits[at..]).expect("digits are ASCII"))
 }
 
 #[must_use]

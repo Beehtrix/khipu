@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use serde_json::Value as Json;
 
-use crate::value::{Fields, Native, Value};
+use crate::value::{Fields, Native, NumberStyle, Value, write_number};
 
 pub static NATIVES: [Native; 13] = [
     Native {
@@ -96,10 +96,13 @@ fn to_json(value: &Value) -> Result<Json, String> {
     Ok(match value {
         Value::None => Json::Null,
         Value::Bool(b) => Json::Bool(*b),
-        Value::Number(n) if n.fract() == 0.0 && n.abs() < 9e15 => Json::from(*n as i64),
-        Value::Number(n) => serde_json::Number::from_f64(*n)
-            .map(Json::Number)
-            .ok_or_else(|| format!("{n} cannot be written as JSON"))?,
+        Value::Number(n) => {
+            let mut text = String::new();
+            if write_number(&mut text, *n, NumberStyle::Json).is_err() {
+                return Err(format!("{n} cannot be written as JSON"));
+            }
+            serde_json::from_str(&text).unwrap_or(Json::Null)
+        }
         Value::Str(text) => Json::String(text.to_string()),
         Value::List(items) => Json::Array(
             items
