@@ -1,3 +1,23 @@
+#![allow(clippy::cast_possible_truncation)] // Slots and byte counts are range-checked before these casts.
+#![allow(clippy::cast_sign_loss)] // Bool and byte representations are reinterpreted at the VM boundary.
+#![allow(clippy::cast_precision_loss)] // Counters become f64 only where the language requires a number.
+#![allow(clippy::cast_possible_wrap)] // Indices and bitsets stay within their narrower types by construction.
+#![allow(clippy::missing_errors_doc)] // User-facing errors are checked by tests rather than described in rustdoc.
+#![allow(clippy::missing_panics_doc)] // The panics are invariant checks inside the VM and compiler.
+#![allow(clippy::too_many_lines)] // The VM loop and a few lowering functions are kept whole for their order.
+#![allow(clippy::float_cmp)] // Khipu defines exact IEEE comparison; an epsilon would change the language.
+#![allow(clippy::needless_pass_by_value)] // Values are passed by value to match the VM's ownership flow.
+#![allow(clippy::format_push_string)] // Response and page heads are built with format! step by step.
+#![allow(clippy::items_after_statements)] // Local helpers are declared where they are first used.
+#![allow(clippy::match_same_arms)] // Arms that look alike bind different values or keep different errors.
+#![allow(clippy::similar_names)] // Short names mirror the names on both sides of the IR.
+#![allow(clippy::unnecessary_wraps)] // Option and Result are the lowering interfaces even where one side is total.
+#![allow(clippy::ref_option)] // The borrowed Option is the shape the field table returns.
+#![allow(clippy::assigning_clones)] // Cloning into the new kernel makes the ownership explicit.
+#![allow(clippy::many_single_char_names)] // x and y are coordinates in the generated math code.
+#![allow(clippy::case_sensitive_file_extension_comparisons)] // .kp is the only extension the loader accepts.
+#![allow(clippy::must_use_candidate)] // Internal helpers are called for their effects as well as their results.
+
 pub mod checker;
 pub mod compiler;
 pub mod error;

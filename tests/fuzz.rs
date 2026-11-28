@@ -1,3 +1,5 @@
+#![allow(clippy::cast_possible_truncation)] // A fuzz seed fits in usize on the platforms we test.
+
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;

@@ -1,3 +1,5 @@
+#![allow(clippy::cast_possible_truncation)] // A fuzz seed fits in usize on the platforms we test.
+
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
