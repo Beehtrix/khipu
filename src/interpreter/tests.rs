@@ -327,6 +327,75 @@ fn reports_every_error_with_its_line() {
 }
 
 #[test]
+fn every_parser_message_has_the_exact_wording_and_line() {
+    let cases: &[(&str, usize, &str)] = &[
+        (
+            "import { a b } from \"x.kp\"",
+            1,
+            "expected ',' or '}', got 'b'",
+        ),
+        ("import { a", 1, "import list is never closed"),
+        ("import a from", 1, "expected a file path like \"math.kp\""),
+        (
+            "import a from b",
+            1,
+            "expected a file path like \"math.kp\", got 'b'",
+        ),
+        (
+            "1 + 2 = 3",
+            1,
+            "only a name, a list item or a field can be assigned to",
+        ),
+        ("select {", 1, "select is never closed"),
+        ("fn f<T X>() {}", 1, "expected ',' or '>', got 'X'"),
+        ("fn f<T", 1, "type parameters are never closed"),
+        ("[1 2]", 1, "expected ',' or ']', got '2'"),
+        (
+            "struct A {\n    fn go() {}\n    fn go() {}\n}",
+            3,
+            "method 'go' is defined twice",
+        ),
+        (
+            "struct A { let x: number }",
+            1,
+            "expected a field or a method, got 'let'",
+        ),
+        (
+            "enum E { A(number number) }",
+            1,
+            "expected ',' or ')', got 'number'",
+        ),
+        ("match 1 {", 1, "match is never closed"),
+        (
+            "match 1 { - }",
+            1,
+            "expected a number after '-' in a pattern",
+        ),
+        ("match 1 { + }", 1, "expected a pattern, got '+'"),
+        ("match 1 { A(x x) => 1 }", 1, "expected ',' or ')', got 'x'"),
+        ("match 1 { A(x", 1, "pattern is never closed"),
+        ("let x: = 1", 1, "expected a type, got '='"),
+        ("let x:", 1, "expected a type, got end of input"),
+        ("let x = )", 1, "unexpected ')'"),
+        ("let x =", 1, "unexpected end of input"),
+        ("\"${1 2}\"", 1, "unexpected '2' inside ${...}"),
+        ("let = 1", 1, "expected a name, got '='"),
+        ("let", 1, "expected a name, got end of input"),
+        ("{ 1: 2 }", 1, "expected a field name, got '1'"),
+        ("{ a: 1 b: 2 }", 1, "expected ',' or '}', got 'b'"),
+        ("{ a: 1", 1, "record is never closed"),
+    ];
+    for (source, line, message) in cases {
+        let found = error(source);
+        assert_eq!(
+            (found.line, found.message.as_str()),
+            (*line, *message),
+            "for the program:\n{source}"
+        );
+    }
+}
+
+#[test]
 fn skips_tests_in_a_normal_run_and_asserts() {
     assert_eq!(
         number("test \"never runs\" {\n    assert(false)\n}\nlet a = 1\na"),
