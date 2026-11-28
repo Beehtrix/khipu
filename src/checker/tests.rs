@@ -1,6 +1,20 @@
 use crate::testing::{boolean, error, number, string};
 
 #[test]
+fn logical_operators_name_what_they_need() {
+    let and = error("1 && 2");
+    assert_eq!(
+        (and.line, and.message.as_str()),
+        (1, "'&&' needs true or false, got number")
+    );
+    let or = error("1 || 2");
+    assert_eq!(
+        (or.line, or.message.as_str()),
+        (1, "'||' needs true or false, got number")
+    );
+}
+
+#[test]
 fn accepts_type_annotations() {
     assert_eq!(number("let age: number = 36\nage + 1"), 37.0);
     assert_eq!(string("let name: string = \"Ada\"\nname"), "Ada");

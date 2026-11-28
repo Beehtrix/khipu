@@ -2,6 +2,14 @@ use crate::testing::{error, error_within, number, run, string};
 use crate::value::Value;
 
 #[test]
+fn a_protocol_check_names_what_is_needed() {
+    assert_eq!(
+        super::websocket_protocol(&[Value::Number(1.0)]).unwrap_err(),
+        "protocol needs a channel, got number"
+    );
+}
+
+#[test]
 fn the_http_natives_name_the_call_that_failed() {
     assert_eq!(
         super::serve(&[Value::Number(0.0)]).unwrap_err(),

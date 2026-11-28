@@ -1,4 +1,30 @@
 use crate::testing::{boolean, error, number, string};
+use crate::value::Value;
+
+#[test]
+fn native_checks_name_what_is_needed_and_what_was_given() {
+    let wrong = Value::Number(1.0);
+    assert_eq!(
+        super::whole(&Value::Number(0.5), "slice").unwrap_err(),
+        "slice needs a whole number, got 0.5"
+    );
+    assert_eq!(
+        super::items(&wrong, "join").unwrap_err(),
+        "join needs a list, got number"
+    );
+    assert_eq!(
+        super::pop(std::slice::from_ref(&wrong)).unwrap_err(),
+        "pop needs a list, got number"
+    );
+    assert_eq!(
+        super::bytes_text(std::slice::from_ref(&wrong)).unwrap_err(),
+        "to_string needs bytes, got number"
+    );
+    assert_eq!(
+        super::bytes_from(&[wrong]).unwrap_err(),
+        "bytes needs a list of numbers, got number"
+    );
+}
 
 #[test]
 fn has_a_standard_library() {
