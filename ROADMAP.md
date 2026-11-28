@@ -14,7 +14,7 @@ The smart adapt to the world. The fool tries to change it. This is the fool's no
 | 7. Ecosystem | `██████████` 6 / 6 |
 | 8. Performance and final audit | `█████████░` 17 / 18 |
 | 9. HTTP without limits | `██████████` 23 / 24 |
-| 10. Cleanup | `████░░░░░░` 4 / 10 |
+| 10. Cleanup | `█████░░░░░` 5 / 10 |
 | 11. Documentation | `██░░░░░░░░` 1 / 5 |
 
 **Next up:** Competitive with Node on the benchmark suite (as of 2026-11-28: faster on 14 of 18, 3.6–5× slower on matrix, strings, closures and parallel; see docs/audit.md and experiments/2-typed-aot.md)
@@ -187,7 +187,7 @@ Before the documentation is written, the code it describes is made small. Every 
 - [x] Dependencies: every crate in `Cargo.toml` justified in a line in CONTRIBUTING.md, `cargo audit` clean, and nothing kept for one call that a few lines could do
 - [ ] Error messages in one voice and shape across the parser, checker, VM and HTTP, each one tested
 - [ ] Every `unsafe` block in `src/jit.rs`, `src/native.rs` and `src/wasm.rs` states the invariant it relies on, and the ones that can go are gone
-- [ ] Clippy at `pedantic` reviewed: fixed, or allowed in one place with the reason next to it
+- [x] Clippy at `pedantic` reviewed: fixed, or allowed in one place with the reason next to it
 - [ ] `src/prelude.kp` without dead or duplicated functions, every function with an `example`
 - [ ] The pre-commit hook and the test suite timed and written down in CONTRIBUTING.md, with the slow tests named
 
