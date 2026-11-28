@@ -84,7 +84,9 @@ fn valtype(kind: Kind) -> u8 {
     match kind {
         Kind::Num => F64,
         Kind::Bool => I32,
-        Kind::Struct(_) | Kind::List => unreachable!("typed kernels are rejected before emission"),
+        Kind::Struct(_) | Kind::List(_) => {
+            unreachable!("typed kernels are rejected before emission")
+        }
     }
 }
 
@@ -111,8 +113,7 @@ pub struct Export {
 pub fn module(kernels: &[Kernel]) -> Result<(Vec<u8>, Vec<Export>), String> {
     if kernels.iter().any(unsupported_kernel) {
         return Err(
-            "flat structs and number lists are not supported by the WebAssembly backend"
-                .to_string(),
+            "flat structs and lists are not supported by the WebAssembly backend".to_string(),
         );
     }
     let mut types: Vec<Vec<u8>> = vec![functype(&[F64, F64], &[F64])];
@@ -201,11 +202,15 @@ pub fn module(kernels: &[Kernel]) -> Result<(Vec<u8>, Vec<Export>), String> {
 fn unsupported_kernel(kernel: &Kernel) -> bool {
     fn in_block(kernel: &Kernel, block: &[Stmt]) -> bool {
         block.iter().any(|stmt| match stmt {
-            Stmt::MakeStruct(..) | Stmt::SetField(..) | Stmt::SetIndexList(..) => true,
+            Stmt::MakeStruct(..)
+            | Stmt::SetField(..)
+            | Stmt::SetIndexList(..)
+            | Stmt::Push(..)
+            | Stmt::ForList { .. } => true,
             Stmt::Set(slot, _) => {
                 matches!(
                     kernel.locals.get(*slot as usize),
-                    Some(Kind::Struct(_) | Kind::List)
+                    Some(Kind::Struct(_) | Kind::List(_))
                 )
             }
             Stmt::If(_, then, otherwise) => in_block(kernel, then) || in_block(kernel, otherwise),
@@ -214,16 +219,16 @@ fn unsupported_kernel(kernel: &Kernel) -> bool {
         })
     }
     let typed = kernel.flat_returns().len() > 1
-        || kernel.signature.returns == Kind::List
+        || matches!(kernel.signature.returns, Kind::List(_))
         || kernel
             .signature
             .params
             .iter()
-            .any(|kind| matches!(kind, Kind::Struct(_) | Kind::List))
+            .any(|kind| matches!(kind, Kind::Struct(_) | Kind::List(_)))
         || kernel
             .locals
             .iter()
-            .any(|kind| matches!(kind, Kind::Struct(_) | Kind::List));
+            .any(|kind| matches!(kind, Kind::Struct(_) | Kind::List(_)));
     typed || in_block(kernel, &kernel.body)
 }
 
@@ -456,7 +461,7 @@ impl Emitter<'_> {
         match self.kernel.signature.returns {
             Kind::Num => f64_const(&mut self.out, f64::NAN),
             Kind::Bool => i32_const(&mut self.out, 0),
-            Kind::Struct(_) | Kind::List => {
+            Kind::Struct(_) | Kind::List(_) => {
                 unreachable!("typed kernels are rejected before emission")
             }
         }
@@ -599,7 +604,11 @@ impl Emitter<'_> {
                 self.out.push(BR);
                 leb(&mut self.out, self.labels - 1 - header);
             }
-            Stmt::MakeStruct(..) | Stmt::SetField(..) | Stmt::SetIndexList(..) => unreachable!(),
+            Stmt::MakeStruct(..)
+            | Stmt::SetField(..)
+            | Stmt::SetIndexList(..)
+            | Stmt::Push(..)
+            | Stmt::ForList { .. } => unreachable!(),
         }
     }
 
@@ -646,7 +655,7 @@ impl Emitter<'_> {
                     (Kind::Bool, Cmp::Le) => I32_LE_U,
                     (Kind::Bool, Cmp::Gt) => I32_GT_U,
                     (Kind::Bool, Cmp::Ge) => I32_GE_U,
-                    (Kind::Struct(_) | Kind::List, _) => {
+                    (Kind::Struct(_) | Kind::List(_), _) => {
                         unreachable!("typed kernels are rejected before emission")
                     }
                 });

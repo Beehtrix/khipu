@@ -11,7 +11,37 @@ pub enum Kind {
     Num,
     Bool,
     Struct(u32),
-    List,
+    List(Elem),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Elem {
+    Num,
+    Bool,
+}
+
+impl Elem {
+    pub fn kind(self) -> Kind {
+        match self {
+            Elem::Num => Kind::Num,
+            Elem::Bool => Kind::Bool,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Builtins {
+    pub range: bool,
+    pub len: bool,
+    pub push: bool,
+}
+
+impl Builtins {
+    pub const ALL: Builtins = Builtins {
+        range: true,
+        len: true,
+        push: true,
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +71,7 @@ pub enum Expr {
     Struct(u32, u32),
     GetField(u32, u32),
     ListLen(u32),
-    IndexList(u32, Box<Expr>, u32),
+    IndexList(u32, Elem, Box<Expr>, u32),
     Neg(Box<Expr>),
     Not(Box<Expr>),
     Arith(Arith, Box<Expr>, Box<Expr>),
@@ -63,13 +93,21 @@ pub enum Stmt {
         var: u32,
         body: Vec<Stmt>,
     },
+    ForList {
+        list: u32,
+        elem: Elem,
+        counter: u32,
+        var: u32,
+        body: Vec<Stmt>,
+    },
+    Push(u32, Elem, Expr),
     Break,
     Continue,
     Return(Expr),
     Discard(Expr),
     MakeStruct(u32, Vec<Expr>),
     SetField(u32, u32, Expr),
-    SetIndexList(u32, Box<Expr>, Expr, u32),
+    SetIndexList(u32, Elem, Box<Expr>, Expr, u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +137,7 @@ pub struct Kernel {
 
 impl Kernel {
     pub fn arity(&self) -> usize {
-        self.signature.params.len() + self.loop_vars
+        self.signature.params.len()
     }
 
     pub fn struct_fields(&self, base: u32) -> Option<&[(String, Kind)]> {
@@ -116,7 +154,7 @@ impl Kernel {
                 Kind::Struct(index) => {
                     out.extend(self.layouts[index as usize].1.iter().map(|(_, kind)| *kind))
                 }
-                Kind::List => out.extend([Kind::List, Kind::Num]),
+                Kind::List(elem) => out.extend([Kind::List(elem), Kind::List(elem), Kind::Num]),
                 kind => out.push(kind),
             }
         }
@@ -130,7 +168,7 @@ impl Kernel {
                 .iter()
                 .map(|(_, kind)| *kind)
                 .collect(),
-            Kind::List => unreachable!("a list cannot be returned from a kernel"),
+            Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
             kind => vec![kind],
         }
     }
@@ -142,7 +180,7 @@ impl Kernel {
             out.push(offset);
             offset += match *kind {
                 Kind::Struct(index) => self.layouts[index as usize].1.len(),
-                Kind::List => 2,
+                Kind::List(_) => 3,
                 _ => 1,
             };
         }
@@ -340,7 +378,12 @@ pub fn kind_of(
             .ok_or(Rejected::Unsupported(
                 "a struct with a field that is not a number or bool",
             )),
-        Some(Type::List(inner)) if matches!(inner.as_ref(), Type::Number) => Ok(Kind::List),
+        Some(Type::List(inner)) if matches!(inner.as_ref(), Type::Number) => {
+            Ok(Kind::List(Elem::Num))
+        }
+        Some(Type::List(inner)) if matches!(inner.as_ref(), Type::Bool) => {
+            Ok(Kind::List(Elem::Bool))
+        }
         Some(_) => Err(Rejected::Unsupported("a type other than number or bool")),
     }
 }
@@ -374,10 +417,10 @@ fn valid_signature(
             .get(index as usize)
             .map(|(_, fields)| fields.len())
             .unwrap_or(usize::MAX),
-        Kind::List => 2,
+        Kind::List(_) => 3,
         _ => 1,
     };
-    if signature.returns == Kind::List {
+    if matches!(signature.returns, Kind::List(_)) {
         return Err(Rejected::Unsupported("returning a list from a kernel"));
     }
     let params: usize = signature.params.iter().map(width).sum();
@@ -394,8 +437,8 @@ struct Lowering<'a> {
     scopes: Vec<HashMap<String, u32>>,
     returns: Option<Kind>,
     loops: usize,
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
+    owned: Vec<u32>,
     struct_index: HashMap<String, usize>,
     struct_layouts: Vec<(Vec<String>, Vec<Kind>)>,
     layout_names: Vec<String>,
@@ -415,8 +458,8 @@ pub fn lower(
     signature: &Signature,
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
+    root: bool,
 ) -> Lowered<Kernel> {
     valid_signature(signature, structs)?;
     let mut lowering = Lowering {
@@ -425,8 +468,8 @@ pub fn lower(
         scopes: vec![HashMap::new()],
         returns: Some(signature.returns),
         loops: 0,
-        range_is_builtin,
-        len_is_builtin,
+        builtins,
+        owned: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
         layout_names: Vec::new(),
@@ -445,7 +488,13 @@ pub fn lower(
     for (name, kind) in source.params.iter().zip(&signature.params) {
         let base = match *kind {
             Kind::Struct(index) => lowering.declare_struct(name, index as usize),
-            Kind::List => lowering.declare_list(name),
+            Kind::List(elem) => {
+                let base = lowering.declare_list(name, elem);
+                if root {
+                    lowering.owned.push(base);
+                }
+                base
+            }
             kind => lowering.declare(name, kind),
         };
         lowering.param_bases.push(base);
@@ -471,17 +520,21 @@ pub fn lower_loop(
     kinds: &[Kind],
     callees: &dyn Fn(&str) -> Option<(u32, Signature)>,
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
 ) -> Lowered<Kernel> {
+    let signature = Signature {
+        params: kinds.to_vec(),
+        returns: Kind::Num,
+    };
+    valid_signature(&signature, structs)?;
     let mut lowering = Lowering {
         callees,
-        locals: kinds.to_vec(),
+        locals: Vec::new(),
         scopes: vec![HashMap::new()],
         returns: None,
         loops: 0,
-        range_is_builtin,
-        len_is_builtin,
+        builtins,
+        owned: Vec::new(),
         struct_index: HashMap::new(),
         struct_layouts: Vec::new(),
         layout_names: Vec::new(),
@@ -497,23 +550,29 @@ pub fn lower_loop(
             fields.iter().map(|(_, field)| *field).collect(),
         ));
     }
-    for (index, (name, _)) in source.vars.iter().enumerate() {
-        lowering.scopes[0].insert(name.clone(), index as u32);
+    for ((name, _), kind) in source.vars.iter().zip(kinds) {
+        let base = match *kind {
+            Kind::List(elem) => {
+                let base = lowering.declare_list(name, elem);
+                lowering.owned.push(base);
+                base
+            }
+            Kind::Struct(_) => return unsupported("a struct variable around a loop"),
+            kind => lowering.declare(name, kind),
+        };
+        lowering.param_bases.push(base);
     }
     let mut body = lowering.statement(&source.stmt)?;
     body.push(Stmt::Return(Expr::Num(0.0)));
     Ok(Kernel {
         name: source.key(),
-        signature: Signature {
-            params: Vec::new(),
-            returns: Kind::Num,
-        },
+        signature,
         locals: lowering.locals,
         body,
         loop_vars: kinds.len(),
         structs: lowering.kernel_structs,
         layouts: structs.to_vec(),
-        param_bases: Vec::new(),
+        param_bases: lowering.param_bases,
     })
 }
 
@@ -592,9 +651,10 @@ impl Lowering<'_> {
         base
     }
 
-    fn declare_list(&mut self, name: &str) -> u32 {
+    fn declare_list(&mut self, name: &str, elem: Elem) -> u32 {
         let base = self.locals.len() as u32;
-        self.locals.push(Kind::List);
+        self.locals.push(Kind::List(elem));
+        self.locals.push(Kind::List(elem));
         self.locals.push(Kind::Num);
         self.scopes
             .last_mut()
@@ -603,11 +663,13 @@ impl Lowering<'_> {
         base
     }
 
-    fn list_base(&self, name: &str) -> Option<u32> {
-        let slot = self.resolve_var(name)?;
-        match slot {
-            Var::Scalar(slot) if self.locals.get(slot as usize) == Some(&Kind::List) => Some(slot),
-            _ => None,
+    fn list_base(&self, name: &str) -> Option<(u32, Elem)> {
+        match self.resolve_var(name)? {
+            Var::Scalar(slot) => match self.locals.get(slot as usize) {
+                Some(Kind::List(elem)) => Some((slot, *elem)),
+                _ => None,
+            },
+            Var::Struct(_) => None,
         }
     }
 
@@ -699,7 +761,7 @@ impl Lowering<'_> {
                 }
                 let slot = match kind {
                     Kind::Struct(index) => self.declare_struct(name, index as usize),
-                    Kind::List => self.declare_list(name),
+                    Kind::List(_) => return unsupported("copying a list variable"),
                     kind => self.declare(name, kind),
                 };
                 Stmt::Set(slot, value)
@@ -714,6 +776,9 @@ impl Lowering<'_> {
                 let (value, kind) = self.expression(value)?;
                 if self.locals[slot as usize] != kind {
                     return unsupported("a variable that changes type");
+                }
+                if matches!(kind, Kind::List(_)) {
+                    return unsupported("assigning a list variable");
                 }
                 Stmt::Set(slot, value)
             }
@@ -753,15 +818,54 @@ impl Lowering<'_> {
                 Stmt::Return(value)
             }
             AstStmt::Return(None) => return unsupported("a return without a value"),
+            AstStmt::Expr(Ast::Call(callee, args))
+                if matches!(&**callee, Ast::Variable(name) if name == "push")
+                    && self.builtins.push
+                    && self.resolve("push").is_none() =>
+            {
+                let [Ast::Variable(name), value] = &args[..] else {
+                    return unsupported("a push onto something other than a list variable");
+                };
+                let Some((base, elem)) = self.list_base(name) else {
+                    return unsupported("a push onto something other than a list variable");
+                };
+                if !self.owned.contains(&base) {
+                    return unsupported("a push onto a list passed in from another kernel");
+                }
+                let value = self.operand(value, elem.kind(), "pushing a value of another type")?;
+                Stmt::Push(base, elem, value)
+            }
             AstStmt::Expr(expr) => Stmt::Discard(self.expression(expr)?.0),
             AstStmt::Test(..) => return Ok(Vec::new()),
+            AstStmt::For(name, Ast::Variable(list), body) => {
+                let Some((list, elem)) = self.list_base(list) else {
+                    return unsupported("a for loop over something other than a list variable");
+                };
+                let counter = self.declare("", Kind::Num);
+                self.scopes.push(HashMap::new());
+                let var = self.declare(name, elem.kind());
+                self.loops += 1;
+                let lowered = self.block(body);
+                self.loops -= 1;
+                self.scopes.pop();
+                return Ok(vec![
+                    Stmt::Set(counter, Expr::Num(0.0)),
+                    Stmt::ForList {
+                        list,
+                        elem,
+                        counter,
+                        var,
+                        body: lowered?,
+                    },
+                ]);
+            }
             AstStmt::For(name, iterable, body) => {
                 let Ast::Call(callee, args) = iterable else {
                     return unsupported("a for loop over something other than range");
                 };
                 let is_range = matches!(&**callee, Ast::Variable(callee) if callee == "range")
                     && self.resolve("range").is_none()
-                    && self.range_is_builtin;
+                    && self.builtins.range;
                 if !is_range || args.is_empty() || args.len() > 2 {
                     return unsupported("a for loop over something other than range");
                 }
@@ -800,16 +904,16 @@ impl Lowering<'_> {
                 let Ast::Variable(name) = target else {
                     return unsupported("assigning to the index of something other than a list");
                 };
-                let Some(base) = self.list_base(name) else {
+                let Some((base, elem)) = self.list_base(name) else {
                     return unsupported("assigning to the index of something other than a list");
                 };
                 let index = self.operand(index, Kind::Num, "a list index that is not a number")?;
                 let value = self.operand(
                     value,
-                    Kind::Num,
-                    "writing something other than a number into a list",
+                    elem.kind(),
+                    "writing a value of another type into a list",
                 )?;
-                Stmt::SetIndexList(base, Box::new(index), value, self.line)
+                Stmt::SetIndexList(base, elem, Box::new(index), value, self.line)
             }
             AstStmt::SetField(target, field_name, value) => {
                 let Ast::Variable(var_name) = target else {
@@ -922,15 +1026,15 @@ impl Lowering<'_> {
                 if self.resolve(name).is_some() {
                     return unsupported("calling a local variable");
                 }
-                if name == "len" && self.len_is_builtin && self.resolve("len").is_none() {
+                if name == "len" && self.builtins.len && self.resolve("len").is_none() {
                     if args.len() != 1 {
                         return unsupported("a call to len with the wrong number of arguments");
                     }
                     let Expr::Local(base) = self.expression(&args[0])?.0 else {
                         return unsupported("len of something other than a list variable");
                     };
-                    if self.locals[base as usize] != Kind::List {
-                        return unsupported("len of something other than a list of numbers");
+                    if !matches!(self.locals[base as usize], Kind::List(_)) {
+                        return unsupported("len of something other than a list");
                     }
                     return Ok((Expr::ListLen(base), Kind::Num));
                 }
@@ -944,6 +1048,12 @@ impl Lowering<'_> {
                 for (arg, kind) in args.iter().zip(&signature.params) {
                     lowered.push(self.operand(arg, *kind, "an argument of another type")?);
                 }
+                let passes_list = lowered.iter().any(|arg| {
+                    matches!(arg, Expr::Local(slot) if matches!(self.locals[*slot as usize], Kind::List(_)))
+                });
+                if index == 0 && passes_list && !self.owned.is_empty() {
+                    return unsupported("a recursive call that passes a list it may grow");
+                }
                 (Expr::Call(index, lowered), signature.returns)
             }
             Ast::Str(_) | Ast::Template(_) => return unsupported("a string"),
@@ -952,11 +1062,14 @@ impl Lowering<'_> {
                 let Ast::Variable(name) = target.as_ref() else {
                     return unsupported("indexing something other than a list variable");
                 };
-                let Some(base) = self.list_base(name) else {
-                    return unsupported("indexing something other than a list of numbers");
+                let Some((base, elem)) = self.list_base(name) else {
+                    return unsupported("indexing something other than a list");
                 };
                 let index = self.operand(index, Kind::Num, "a list index that is not a number")?;
-                (Expr::IndexList(base, Box::new(index), self.line), Kind::Num)
+                (
+                    Expr::IndexList(base, elem, Box::new(index), self.line),
+                    elem.kind(),
+                )
             }
             Ast::Field(inner, name) => {
                 let Ast::Variable(var_name) = inner.as_ref() else {
@@ -1006,8 +1119,7 @@ fn resolve_group(
     root_function: Option<(&Rc<Source>, Signature)>,
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
 ) -> Lowered<Vec<Kernel>> {
     let mut order: Vec<(String, Rc<Source>)> = Vec::new();
     let mut signatures: HashMap<String, (u32, Signature)> = HashMap::new();
@@ -1025,14 +1137,7 @@ fn resolve_group(
                 break;
             }
             let signature = signatures[name].1.clone();
-            match lower(
-                source,
-                &signature,
-                &callees,
-                structs,
-                range_is_builtin,
-                len_is_builtin,
-            ) {
+            match lower(source, &signature, &callees, structs, builtins, false) {
                 Ok(kernel) => kernels.push(kernel),
                 Err(Rejected::Needs(callee)) => {
                     missing = Some(callee);
@@ -1068,27 +1173,16 @@ pub fn group(
     root: &str,
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
 ) -> Lowered<Vec<Kernel>> {
     let source = find(root).ok_or(Rejected::Needs(root.to_string()))?;
     let signature = assumed_signature(&source, structs)?;
     resolve_group(
-        &|callees| {
-            lower(
-                &source,
-                &signature,
-                callees,
-                structs,
-                range_is_builtin,
-                len_is_builtin,
-            )
-        },
+        &|callees| lower(&source, &signature, callees, structs, builtins, true),
         Some((&source, signature.clone())),
         find,
         structs,
-        range_is_builtin,
-        len_is_builtin,
+        builtins,
     )
 }
 
@@ -1097,25 +1191,14 @@ pub fn group_loop(
     kinds: &[Kind],
     find: &dyn Fn(&str) -> Option<Rc<Source>>,
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
 ) -> Lowered<Vec<Kernel>> {
     resolve_group(
-        &|callees| {
-            lower_loop(
-                source,
-                kinds,
-                callees,
-                structs,
-                range_is_builtin,
-                len_is_builtin,
-            )
-        },
+        &|callees| lower_loop(source, kinds, callees, structs, builtins),
         None,
         find,
         structs,
-        range_is_builtin,
-        len_is_builtin,
+        builtins,
     )
 }
 
@@ -1123,8 +1206,7 @@ pub fn group_all(
     functions: &[Rc<Source>],
     loops: &[Rc<LoopSource>],
     structs: &[(String, Vec<(String, Kind)>)],
-    range_is_builtin: bool,
-    len_is_builtin: bool,
+    builtins: Builtins,
 ) -> Vec<Kernel> {
     let mut candidates: Vec<Rc<Source>> = functions.to_vec();
     let mut kernels = loop {
@@ -1139,15 +1221,7 @@ pub fn group_all(
         let mut failed = Vec::new();
         for source in &candidates {
             let lowered = signatures.get(&source.name).and_then(|(_, signature)| {
-                lower(
-                    source,
-                    signature,
-                    &callees,
-                    structs,
-                    range_is_builtin,
-                    len_is_builtin,
-                )
-                .ok()
+                lower(source, signature, &callees, structs, builtins, false).ok()
             });
             match lowered {
                 Some(kernel) => kernels.push(kernel),
@@ -1172,14 +1246,7 @@ pub fn group_all(
     let callees = |callee: &str| signatures.get(callee).cloned();
     for source in loops {
         let kinds = vec![Kind::Num; source.vars.len()];
-        if let Ok(kernel) = lower_loop(
-            source,
-            &kinds,
-            &callees,
-            structs,
-            range_is_builtin,
-            len_is_builtin,
-        ) {
+        if let Ok(kernel) = lower_loop(source, &kinds, &callees, structs, builtins) {
             kernels.push(kernel);
         }
     }
@@ -1213,16 +1280,10 @@ pub fn top_level(program: &Block) -> Vec<Rc<Source>> {
         .collect()
 }
 
-pub fn defines_range(program: &Block) -> bool {
+pub fn defines(program: &Block, name: &str) -> bool {
     program
         .iter()
-        .any(|(_, stmt)| matches!(stmt, AstStmt::Let(name, _, _) if name == "range"))
-}
-
-pub fn defines_len(program: &Block) -> bool {
-    program
-        .iter()
-        .any(|(_, stmt)| matches!(stmt, AstStmt::Let(name, _, _) if name == "len"))
+        .any(|(_, stmt)| matches!(stmt, AstStmt::Let(defined, _, _) if defined == name))
 }
 
 pub fn struct_layouts(program: &Block) -> Vec<(String, Vec<(String, Kind)>)> {

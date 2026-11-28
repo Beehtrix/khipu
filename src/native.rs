@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::compiler::Proto;
-use crate::kernel::{self, Kernel, Kind, LoopSource, Source};
+use crate::kernel::{self, Builtins, Elem, Kernel, Kind, LoopSource, Source};
 use crate::value::{Closure, GlobalStore, Instance, List, Value};
 
 const CALLS_BEFORE_COMPILING: u32 = 64;
@@ -74,24 +74,21 @@ pub fn entry(closure: &Closure) -> Option<Native> {
     native
 }
 
-fn range_is_builtin(globals: &crate::value::Globals) -> bool {
-    globals
-        .names
-        .iter()
-        .position(|name| name == "range")
-        .is_some_and(|slot| {
-            matches!(&globals.values[slot], Some(Value::Native(native)) if native.name == "range")
-        })
-}
-
-fn len_is_builtin(globals: &crate::value::Globals) -> bool {
-    globals
-        .names
-        .iter()
-        .position(|name| name == "len")
-        .is_some_and(|slot| {
-            matches!(&globals.values[slot], Some(Value::Native(native)) if native.name == "len")
-        })
+fn builtins(globals: &crate::value::Globals) -> Builtins {
+    let is = |name: &str| {
+        globals
+            .names
+            .iter()
+            .position(|known| known == name)
+            .is_some_and(|slot| {
+                matches!(&globals.values[slot], Some(Value::Native(native)) if native.name == name)
+            })
+    };
+    Builtins {
+        range: is("range"),
+        len: is("len"),
+        push: is("push"),
+    }
 }
 
 struct Lookup<'a> {
@@ -132,11 +129,7 @@ fn install(
     let targets = targets(kernels)?;
     let mut natives = Vec::with_capacity(kernels.len());
     for (kernel, target) in kernels.iter().zip(targets) {
-        let kinds: Vec<Kind> = if kernel.loop_vars > 0 {
-            kernel.locals[..kernel.loop_vars].to_vec()
-        } else {
-            kernel.signature.params.clone()
-        };
+        let kinds = &kernel.signature.params;
         let native = Native {
             target,
             kernel: Box::leak(Box::new(kernel.clone())),
@@ -167,8 +160,7 @@ fn attempt(closure: &Closure, generation: u32) -> Option<Native> {
         globals: closure.globals.borrow(),
         protos: RefCell::new(HashMap::new()),
     };
-    let builtin = range_is_builtin(&lookup.globals);
-    let len_builtin = len_is_builtin(&lookup.globals);
+    let builtins = builtins(&lookup.globals);
     let root_source = Rc::clone(root);
     let root_proto = Rc::clone(&closure.proto);
     lookup
@@ -185,8 +177,7 @@ fn attempt(closure: &Closure, generation: u32) -> Option<Native> {
             }
         },
         &closure.proto.kernel_struct_layouts,
-        builtin,
-        len_builtin,
+        builtins,
     )
     .ok()?;
     let protos = lookup.protos.into_inner();
@@ -205,28 +196,45 @@ pub fn loop_entry(closure: &Closure, source: &LoopSource, values: &[Value]) -> O
         .map(|value| match value {
             Value::Number(_) => Some(Kind::Num),
             Value::Bool(_) => Some(Kind::Bool),
+            Value::List(items) => match &*items.try_borrow().ok()? {
+                List::Numbers(_) => Some(Kind::List(Elem::Num)),
+                List::Bools(_) => Some(Kind::List(Elem::Bool)),
+                _ => None,
+            },
             _ => None,
         })
         .collect();
-    let native = kinds.and_then(|kinds| {
+    let compile = |kinds: &[Kind]| {
         let lookup = Lookup {
             store: &closure.globals,
             globals: closure.globals.borrow(),
             protos: RefCell::new(HashMap::new()),
         };
-        let builtin = range_is_builtin(&lookup.globals);
-        let len_builtin = len_is_builtin(&lookup.globals);
+        let builtins = builtins(&lookup.globals);
         let kernels = kernel::group_loop(
             source,
-            &kinds,
+            kinds,
             &|name| lookup.find(name),
             &closure.proto.kernel_struct_layouts,
-            builtin,
-            len_builtin,
+            builtins,
         )
         .ok()?;
         let protos = lookup.protos.into_inner();
         install(&kernels, &protos, generation)?.into_iter().next()
+    };
+    let native = kinds.and_then(|mut kinds| {
+        compile(&kinds).or_else(|| {
+            let mut retry = false;
+            for (kind, value) in kinds.iter_mut().zip(values) {
+                if let Value::List(items) = value
+                    && matches!(&*items.borrow(), List::Numbers(numbers) if numbers.is_empty())
+                {
+                    *kind = Kind::List(Elem::Bool);
+                    retry = true;
+                }
+            }
+            retry.then(|| compile(&kinds)).flatten()
+        })
     });
     source.tier.set(match native {
         Some(native) => Tier::Native(native),
@@ -246,18 +254,22 @@ pub fn run_loop(native: &Native, values: &mut [Value], depth: u32) -> Result<Opt
         return Ok(None);
     };
     let mut out = [0.0; 16];
-    if run(native, &mut raw, Some(&mut out), depth)?.is_none() {
+    let outcome = run(native, &mut raw, Some(&mut out), depth);
+    if matches!(outcome, Ok(None)) {
         return Ok(None);
     }
     drop(lists);
-    for (at, value) in values.iter_mut().enumerate() {
-        *value = if native.bool_params & (1 << at) != 0 {
-            Value::Bool(raw[at] != 0.0)
-        } else {
-            Value::Number(raw[at])
-        };
+    let mut slot = 0;
+    for (value, kind) in values.iter_mut().zip(&native.kernel.signature.params) {
+        match kind {
+            Kind::Num => *value = Value::Number(raw[slot]),
+            Kind::Bool => *value = Value::Bool(raw[slot] != 0.0),
+            Kind::List(_) => slot += 2,
+            Kind::Struct(_) => unreachable!("loop variables are never structs"),
+        }
+        slot += 1;
     }
-    Ok(Some(()))
+    outcome.map(|_| Some(()))
 }
 
 #[inline]
@@ -300,12 +312,7 @@ pub fn arguments<'a>(
         return Some(raw);
     }
     let mut at = 0;
-    let kinds: &[Kind] = if native.kernel.loop_vars > 0 {
-        &native.kernel.locals[..native.kernel.loop_vars]
-    } else {
-        &native.kernel.signature.params
-    };
-    for (arg, kind) in args.iter().zip(kinds) {
+    for (arg, kind) in args.iter().zip(&native.kernel.signature.params) {
         match (arg, kind) {
             (Value::Number(n), Kind::Num) => {
                 raw[at] = *n;
@@ -341,18 +348,33 @@ pub fn arguments<'a>(
                 }
                 at += layout.len();
             }
-            (Value::List(items), Kind::List) => {
-                if at + 2 > raw.len() {
+            (Value::List(items), Kind::List(elem)) => {
+                if at + 3 > raw.len() {
                     return None;
                 }
                 let mut list = items.try_borrow_mut().ok()?;
-                let numbers = match &mut *list {
-                    List::Numbers(numbers) => numbers,
+                if *elem == Elem::Bool
+                    && matches!(&*list, List::Numbers(numbers) if numbers.is_empty())
+                {
+                    *list = List::Bools(Vec::new());
+                }
+                let (handle, data, len) = match (&mut *list, elem) {
+                    (List::Numbers(numbers), Elem::Num) => (
+                        numbers as *mut Vec<f64> as u64,
+                        numbers.as_mut_ptr() as u64,
+                        numbers.len(),
+                    ),
+                    (List::Bools(flags), Elem::Bool) => (
+                        flags as *mut Vec<bool> as u64,
+                        flags.as_mut_ptr() as u64,
+                        flags.len(),
+                    ),
                     _ => return None,
                 };
-                raw[at] = f64::from_bits(numbers.as_mut_ptr() as u64);
-                raw[at + 1] = numbers.len() as f64;
-                at += 2;
+                raw[at] = f64::from_bits(handle);
+                raw[at + 1] = f64::from_bits(data);
+                raw[at + 2] = len as f64;
+                at += 3;
                 lists.push(list);
             }
             _ => return None,
@@ -373,7 +395,7 @@ fn result(
     match native.returns {
         Kind::Num => Some(Value::Number(raw[0])),
         Kind::Bool => Some(Value::Bool(raw[0] != 0.0)),
-        Kind::List => unreachable!("a list cannot be returned from a kernel"),
+        Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
         Kind::Struct(index) => {
             let (name, layout) = &native.kernel.layouts[index as usize];
             let def = args
@@ -397,8 +419,7 @@ fn result(
                 fields.push(match kind {
                     Kind::Num => Value::Number(raw[at]),
                     Kind::Bool => Value::Bool(raw[at] != 0.0),
-                    Kind::Struct(_) => return None,
-                    Kind::List => return None,
+                    Kind::Struct(_) | Kind::List(_) => return None,
                 });
             }
             Some(Value::instance(Instance::new(def, fields)))

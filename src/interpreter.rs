@@ -1724,6 +1724,48 @@ ws.onmessage = (event) => {
     }
 
     #[test]
+    fn a_kernel_that_fails_after_a_push_raises_without_pushing_twice() {
+        let mut interpreter = Interpreter::new();
+        run_in(
+            &mut interpreter,
+            "let xs = [0]\nfn grow(xs: list<number>, at: number) -> number {\n    push(xs, 7)\n    return xs[at]\n}\nfor i in range(100) {\n    grow(xs, 0)\n}",
+        )
+        .unwrap();
+        let error = run_in(&mut interpreter, "grow(xs, 500)").unwrap_err();
+        assert_eq!(
+            error.message,
+            "index 500 is out of range, the length is 102"
+        );
+        assert_eq!(error.line, 4);
+        match run_in(&mut interpreter, "len(xs)").unwrap() {
+            Some(Value::Number(n)) => assert_eq!(n, 102.0, "the push before the failure ran twice"),
+            other => panic!("expected a number, got {other:?}"),
+        }
+        let error = run_in(
+            &mut interpreter,
+            "let flags = []\nlet seen = 0\nfor i in range(10) {\n    push(flags, i % 2 == 0)\n    if flags[i * 2] {\n        seen = seen + 1\n    }\n}",
+        )
+        .unwrap_err();
+        assert_eq!(error.message, "index 2 is out of range, the length is 2");
+        assert_eq!(error.line, 5);
+        match run_in(&mut interpreter, "\"${flags} ${seen}\"").unwrap() {
+            Some(Value::Str(text)) => assert_eq!(text.as_str(), "[true, false] 1"),
+            other => panic!("expected a string, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn native_loops_grow_and_walk_lists_like_the_interpreter() {
+        let program = "let xs = []\nfor i in range(100) {\n    push(xs, i * 2)\n}\nlet flags = []\nfor i in range(10) {\n    push(flags, i % 3 == 0)\n}\nflags[1] = true\nlet total = 0\nfor x in xs {\n    total = total + x\n}\nlet count = 0\nfor flag in flags {\n    if flag {\n        count = count + 1\n    }\n}\nlet live = [1]\nlet steps = 0\nfor x in live {\n    if x < 5 {\n        push(live, x + 1)\n    }\n    steps = steps + 1\n}\n\"${total} ${count} ${flags} ${steps} ${live}\"";
+        assert_eq!(
+            string(program),
+            "9900 5 [true, true, false, true, false, false, true, false, false, true] 5 [1, 2, 3, 4, 5]"
+        );
+        let redefined = "let push = fn(xs: list<number>, n: number) {\n    print(n)\n}\nlet xs = [0]\nfor i in range(3) {\n    push(xs, i)\n}\nlen(xs)";
+        assert_eq!(number(redefined), 1.0);
+    }
+
+    #[test]
     fn https_serving_with_a_checked_in_self_signed_cert() {
         let port = 20000 + std::process::id() % 20000 + 17;
         let source = format!(

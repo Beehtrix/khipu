@@ -1300,10 +1300,9 @@ impl Vm {
                             continue;
                         };
                         let depth = self.frames.len() as u32;
-                        match crate::native::run_loop(&native, &mut values, depth) {
-                            Ok(Some(())) => {}
-                            Ok(None) => continue,
-                            Err(fault) => raise!(fault),
+                        let outcome = crate::native::run_loop(&native, &mut values, depth);
+                        if matches!(outcome, Ok(None)) {
+                            continue;
                         }
                         let mut globals = closure.globals.borrow_mut();
                         for ((_, place), value) in source.vars.iter().zip(values) {
@@ -1315,6 +1314,10 @@ impl Vm {
                                     globals.values[*slot as usize] = Some(value);
                                 }
                             }
+                        }
+                        drop(globals);
+                        if let Err(fault) = outcome {
+                            raise!(fault);
                         }
                         ip = exit as usize;
                     }

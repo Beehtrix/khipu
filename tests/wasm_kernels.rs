@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use khipu::interpreter::{Interpreter, Value};
-use khipu::kernel::{group_all, top_level};
+use khipu::kernel::{group, group_all, top_level};
 use khipu::lexer::lex;
 use khipu::parser::Parser;
 use khipu::wasmgen::module;
@@ -48,7 +48,7 @@ fn emitted_webassembly_matches_the_interpreter() {
     }
     let block = Parser::new(lex(PROGRAM).unwrap()).parse_program().unwrap();
     let sources = top_level(&block);
-    let kernels = group_all(&sources, &[], &[], true, true);
+    let kernels = group_all(&sources, &[], &[], khipu::kernel::Builtins::ALL);
     let names: Vec<&str> = kernels.iter().map(|k| k.name.as_str()).collect();
     assert!(names.contains(&"fib") && names.contains(&"forever"));
     assert!(
@@ -139,4 +139,19 @@ fn emitted_webassembly_matches_the_interpreter() {
         "runaway recursion must set the error flag"
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn list_kernels_are_refused_rather_than_emitted() {
+    let program = "fn count(flags: list<bool>) -> number {\n    let n = 0\n    for flag in flags {\n        if flag {\n            n = n + 1\n        }\n    }\n    return n\n}\nfn grow(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}";
+    let block = Parser::new(lex(program).unwrap()).parse_program().unwrap();
+    let sources = top_level(&block);
+    let find = |name: &str| sources.iter().find(|s| s.name == name).cloned();
+    for root in ["count", "grow"] {
+        let kernels = group(root, &find, &[], khipu::kernel::Builtins::ALL).unwrap();
+        assert!(
+            module(&kernels).is_err(),
+            "{root} must be refused by the WebAssembly backend"
+        );
+    }
 }

@@ -7,7 +7,7 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
 
-use crate::kernel::{Arith, Cmp, Expr, Kernel, Kind, Signature, Stmt};
+use crate::kernel::{Arith, Cmp, Elem, Expr, Kernel, Kind, Signature, Stmt};
 
 pub const MAX_DEPTH: u32 = 10_000;
 
@@ -37,6 +37,23 @@ extern "C" fn remainder(x: f64, y: f64) -> f64 {
     x % y
 }
 
+fn grow<T>(list: *mut Vec<T>, value: T) -> *mut T {
+    // SAFETY: `list` is the handle `native::arguments` took from a `List`
+    // it holds borrowed mutably for the whole kernel call, so it points at a
+    // live `Vec<T>` that nothing else reads or writes until the call returns.
+    let list = unsafe { &mut *list };
+    list.push(value);
+    list.as_mut_ptr()
+}
+
+extern "C" fn push_number(list: *mut Vec<f64>, value: f64) -> *mut f64 {
+    grow(list, value)
+}
+
+extern "C" fn push_bool(list: *mut Vec<bool>, value: u64) -> *mut bool {
+    grow(list, value != 0)
+}
+
 fn block_args(values: &[Value]) -> Vec<BlockArg> {
     values.iter().copied().map(BlockArg::from).collect()
 }
@@ -46,7 +63,14 @@ fn ty(kind: Kind) -> types::Type {
         Kind::Num => types::F64,
         Kind::Bool => types::I8,
         Kind::Struct(_) => unreachable!("struct values are passed as their fields"),
-        Kind::List => types::I64,
+        Kind::List(_) => types::I64,
+    }
+}
+
+fn size(elem: Elem) -> (types::Type, i64) {
+    match elem {
+        Elem::Num => (types::F64, 8),
+        Elem::Bool => (types::I8, 1),
     }
 }
 
@@ -75,7 +99,21 @@ pub fn compile(kernels: &[Kernel]) -> Result<Vec<Compiled>, String> {
         .map_err(|e| e.to_string())?;
     let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
     builder.symbol("khipu_remainder", remainder as *const u8);
+    builder.symbol("khipu_push_number", push_number as *const u8);
+    builder.symbol("khipu_push_bool", push_bool as *const u8);
     let mut module = JITModule::new(builder);
+
+    let mut push_signature = module.make_signature();
+    push_signature.params.push(AbiParam::new(types::I64));
+    push_signature.params.push(AbiParam::new(types::F64));
+    push_signature.returns.push(AbiParam::new(types::I64));
+    let push_number_id = module
+        .declare_function("khipu_push_number", Linkage::Import, &push_signature)
+        .map_err(|e| e.to_string())?;
+    push_signature.params[1] = AbiParam::new(types::I64);
+    let push_bool_id = module
+        .declare_function("khipu_push_bool", Linkage::Import, &push_signature)
+        .map_err(|e| e.to_string())?;
 
     let mut remainder_signature = module.make_signature();
     remainder_signature.params.push(AbiParam::new(types::F64));
@@ -113,7 +151,7 @@ pub fn compile(kernels: &[Kernel]) -> Result<Vec<Compiled>, String> {
             kernel,
             ids[index],
             &ids,
-            remainder_id,
+            [remainder_id, push_number_id, push_bool_id],
         )?;
         define_entry(
             &mut module,
@@ -198,7 +236,7 @@ fn define_entry(
                 b.ins().fcmp(FloatCC::NotEqual, raw, zero)
             }
             Kind::Struct(_) => unreachable!("struct params are flattened"),
-            Kind::List => {
+            Kind::List(_) => {
                 let mut flags = MemFlagsData::new();
                 flags.set_endianness(cranelift_codegen::ir::Endianness::Little);
                 b.ins().bitcast(types::I64, flags, raw)
@@ -216,7 +254,7 @@ fn define_entry(
                 b.ins().fcvt_from_uint(types::F64, wide)
             }
             Kind::Struct(_) => unreachable!("struct returns are flattened"),
-            Kind::List => unreachable!("a list cannot be returned from a kernel"),
+            Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
         };
         if at == 0 {
             first = raw;
@@ -243,6 +281,7 @@ struct Lowering<'a, 'b> {
     loops: Vec<(Block, Block)>,
     callees: Vec<FuncRef>,
     remainder: FuncRef,
+    push: [FuncRef; 2],
     terminated: bool,
 }
 
@@ -252,7 +291,7 @@ fn define_kernel(
     kernel: &Kernel,
     id: FuncId,
     ids: &[FuncId],
-    remainder_id: FuncId,
+    helpers: [FuncId; 3],
 ) -> Result<(), String> {
     let mut context = module.make_context();
     context.func.signature = signature(module, kernel);
@@ -260,7 +299,8 @@ fn define_kernel(
         .iter()
         .map(|callee| module.declare_func_in_func(*callee, &mut context.func))
         .collect();
-    let remainder = module.declare_func_in_func(remainder_id, &mut context.func);
+    let [remainder, push_number, push_bool] =
+        helpers.map(|helper| module.declare_func_in_func(helper, &mut context.func));
     let mut b = FunctionBuilder::new(&mut context.func, functions);
 
     let entry = b.create_block();
@@ -281,29 +321,13 @@ fn define_kernel(
     let state = params[0];
     let pointer = (kernel.loop_vars > 0).then(|| params[1]);
     let mut locals = Vec::with_capacity(kernel.locals.len());
-    for (at, kind) in kernel.locals.iter().enumerate() {
+    for kind in &kernel.locals {
         let variable = b.declare_var(ty(*kind));
-        let initial = if let Some(pointer) = pointer
-            && at < kernel.loop_vars
-        {
-            let raw = b
-                .ins()
-                .load(types::F64, MemFlagsData::trusted(), pointer, 8 * at as i32);
-            match kind {
-                Kind::Num => raw,
-                Kind::Bool => {
-                    let zero = b.ins().f64const(0.0);
-                    b.ins().fcmp(FloatCC::NotEqual, raw, zero)
-                }
-                Kind::Struct(_) | Kind::List => unreachable!("loop variables are scalars"),
-            }
-        } else {
-            match kind {
-                Kind::Num => b.ins().f64const(0.0),
-                Kind::Bool => b.ins().iconst(types::I8, 0),
-                Kind::Struct(_) => unreachable!("struct locals are split into fields"),
-                Kind::List => b.ins().iconst(types::I64, 0),
-            }
+        let initial = match kind {
+            Kind::Num => b.ins().f64const(0.0),
+            Kind::Bool => b.ins().iconst(types::I8, 0),
+            Kind::Struct(_) => unreachable!("struct locals are split into fields"),
+            Kind::List(_) => b.ins().iconst(types::I64, 0),
         };
         b.def_var(variable, initial);
         locals.push(variable);
@@ -318,10 +342,11 @@ fn define_kernel(
                     b.def_var(locals[*base as usize + field], value);
                 }
             }
-            Kind::List => {
+            Kind::List(_) => {
                 let at = shift + offsets[logical];
-                b.def_var(locals[*base as usize], params[at]);
-                b.def_var(locals[*base as usize + 1], params[at + 1]);
+                for part in 0..3 {
+                    b.def_var(locals[*base as usize + part], params[at + part]);
+                }
             }
             _ => b.def_var(locals[*base as usize], params[shift + offsets[logical]]),
         }
@@ -354,6 +379,7 @@ fn define_kernel(
         loops: Vec::new(),
         callees,
         remainder,
+        push: [push_number, push_bool],
         terminated: false,
     };
     lowering.block(&kernel.body);
@@ -371,20 +397,22 @@ fn define_kernel(
     lowering.b.seal_block(exit);
     let result = lowering.b.block_params(exit).to_vec();
     if let Some(pointer) = pointer {
-        for at in 0..kernel.loop_vars {
-            let value = lowering.b.use_var(lowering.locals[at]);
-            let raw = match kernel.locals[at] {
+        for (logical, base) in kernel.param_bases.iter().enumerate() {
+            let value = lowering.b.use_var(lowering.locals[*base as usize]);
+            let raw = match kernel.signature.params[logical] {
                 Kind::Num => value,
                 Kind::Bool => {
                     let wide = lowering.b.ins().uextend(types::I32, value);
                     lowering.b.ins().fcvt_from_uint(types::F64, wide)
                 }
-                Kind::Struct(_) | Kind::List => unreachable!("loop variables are scalars"),
+                Kind::Struct(_) | Kind::List(_) => continue,
             };
-            lowering
-                .b
-                .ins()
-                .store(MemFlagsData::trusted(), raw, pointer, 8 * at as i32);
+            lowering.b.ins().store(
+                MemFlagsData::trusted(),
+                raw,
+                pointer,
+                8 * offsets[logical] as i32,
+            );
         }
     }
     let depth = lowering
@@ -413,7 +441,7 @@ fn failure_values(b: &mut FunctionBuilder, kinds: &[Kind]) -> Vec<Value> {
             Kind::Num => b.ins().f64const(f64::NAN),
             Kind::Bool => b.ins().iconst(types::I8, 0),
             Kind::Struct(_) => unreachable!("struct returns are flattened"),
-            Kind::List => unreachable!("a list cannot be returned from a kernel"),
+            Kind::List(_) => unreachable!("a list cannot be returned from a kernel"),
         })
         .collect()
 }
@@ -437,10 +465,7 @@ impl Lowering<'_, '_> {
 
     fn assign(&mut self, slot: u32, expr: &Expr) {
         let values = self.expression(expr);
-        if self.kernel.locals.get(slot as usize) == Some(&Kind::List) {
-            self.b.def_var(self.locals[slot as usize], values[0]);
-            self.b.def_var(self.locals[slot as usize + 1], values[1]);
-        } else if self.kernel.struct_fields(slot).is_some() {
+        if self.kernel.struct_fields(slot).is_some() {
             for (at, value) in values.into_iter().enumerate() {
                 self.b.def_var(self.locals[slot as usize + at], value);
             }
@@ -463,17 +488,76 @@ impl Lowering<'_, '_> {
                 self.b
                     .def_var(self.locals[*base as usize + *offset as usize], value);
             }
-            Stmt::SetIndexList(base, index, value, line) => {
+            Stmt::SetIndexList(base, elem, index, value, line) => {
                 let index = self.scalar(index);
                 let value = self.scalar(value);
-                let address = self.list_address(*base, index, *line);
+                let address = self.list_address(*base, *elem, index, *line);
                 self.b
                     .ins()
                     .store(MemFlagsData::trusted(), value, address, 0);
-                let one = self.b.ins().iconst(types::I32, 1);
-                self.b
-                    .ins()
-                    .store(MemFlagsData::trusted(), one, self.state, 12);
+                self.wrote();
+            }
+            Stmt::Push(base, elem, value) => {
+                let value = self.scalar(value);
+                let (helper, value) = match elem {
+                    Elem::Num => (self.push[0], value),
+                    Elem::Bool => (self.push[1], self.b.ins().uextend(types::I64, value)),
+                };
+                let handle = self.b.use_var(self.locals[*base as usize]);
+                let call = self.b.ins().call(helper, &[handle, value]);
+                let data = self.b.inst_results(call)[0];
+                self.b.def_var(self.locals[*base as usize + 1], data);
+                let len = self.b.use_var(self.locals[*base as usize + 2]);
+                let one = self.b.ins().f64const(1.0);
+                let longer = self.b.ins().fadd(len, one);
+                self.b.def_var(self.locals[*base as usize + 2], longer);
+                self.wrote();
+            }
+            Stmt::ForList {
+                list,
+                elem,
+                counter,
+                var,
+                body,
+            } => {
+                let header = self.b.create_block();
+                let inner = self.b.create_block();
+                let latch = self.b.create_block();
+                let after = self.b.create_block();
+                self.b.ins().jump(header, &[]);
+                self.b.switch_to_block(header);
+                let current = self.b.use_var(self.locals[*counter as usize]);
+                let len = self.b.use_var(self.locals[*list as usize + 2]);
+                let more = self.b.ins().fcmp(FloatCC::LessThan, current, len);
+                self.b.ins().brif(more, inner, &[], after, &[]);
+                self.b.switch_to_block(inner);
+                self.b.seal_block(inner);
+                let current = self.b.use_var(self.locals[*counter as usize]);
+                let (load, width) = size(*elem);
+                let whole = self.b.ins().fcvt_to_sint_sat(types::I64, current);
+                let bytes = self.b.ins().imul_imm_s(whole, width);
+                let data = self.b.use_var(self.locals[*list as usize + 1]);
+                let address = self.b.ins().iadd(data, bytes);
+                let item = self.b.ins().load(load, MemFlagsData::trusted(), address, 0);
+                self.b.def_var(self.locals[*var as usize], item);
+                self.loops.push((latch, after));
+                self.terminated = false;
+                self.block(body);
+                if !self.terminated {
+                    self.b.ins().jump(latch, &[]);
+                }
+                self.loops.pop();
+                self.b.switch_to_block(latch);
+                self.b.seal_block(latch);
+                let current = self.b.use_var(self.locals[*counter as usize]);
+                let one = self.b.ins().f64const(1.0);
+                let next = self.b.ins().fadd(current, one);
+                self.b.def_var(self.locals[*counter as usize], next);
+                self.b.ins().jump(header, &[]);
+                self.b.seal_block(header);
+                self.b.switch_to_block(after);
+                self.b.seal_block(after);
+                self.terminated = false;
             }
             Stmt::Discard(value) => {
                 self.expression(value);
@@ -618,8 +702,15 @@ impl Lowering<'_, '_> {
             .store(MemFlagsData::trusted(), line, self.state, 8);
     }
 
-    fn list_address(&mut self, base: u32, index: Value, line: u32) -> Value {
-        let len = self.b.use_var(self.locals[base as usize + 1]);
+    fn wrote(&mut self) {
+        let one = self.b.ins().iconst(types::I32, 1);
+        self.b
+            .ins()
+            .store(MemFlagsData::trusted(), one, self.state, 12);
+    }
+
+    fn list_address(&mut self, base: u32, elem: Elem, index: Value, line: u32) -> Value {
+        let len = self.b.use_var(self.locals[base as usize + 2]);
         let zero = self.b.ins().f64const(0.0);
         let truncated = self.b.ins().trunc(index);
         let whole = self.b.ins().fcmp(FloatCC::Equal, index, truncated);
@@ -644,8 +735,8 @@ impl Lowering<'_, '_> {
         self.b.switch_to_block(good);
         self.b.seal_block(good);
         let whole = self.b.ins().fcvt_to_sint_sat(types::I64, index);
-        let bytes = self.b.ins().imul_imm_s(whole, 8);
-        let pointer = self.b.use_var(self.locals[base as usize]);
+        let bytes = self.b.ins().imul_imm_s(whole, size(elem).1);
+        let pointer = self.b.use_var(self.locals[base as usize + 1]);
         self.b.ins().iadd(pointer, bytes)
     }
 
@@ -693,11 +784,12 @@ impl Lowering<'_, '_> {
             Expr::Num(n) => self.b.ins().f64const(*n),
             Expr::Bool(flag) => self.b.ins().iconst(types::I8, i64::from(*flag)),
             Expr::Local(slot) => {
-                let pointer = self.b.use_var(self.locals[*slot as usize]);
-                if self.kernel.locals.get(*slot as usize) == Some(&Kind::List) {
-                    return vec![pointer, self.b.use_var(self.locals[*slot as usize + 1])];
+                if matches!(self.kernel.locals.get(*slot as usize), Some(Kind::List(_))) {
+                    return (0..3)
+                        .map(|part| self.b.use_var(self.locals[*slot as usize + part]))
+                        .collect();
                 }
-                pointer
+                self.b.use_var(self.locals[*slot as usize])
             }
             Expr::Struct(base, _) => {
                 let fields = self
@@ -712,13 +804,13 @@ impl Lowering<'_, '_> {
             Expr::GetField(base, offset) => self
                 .b
                 .use_var(self.locals[*base as usize + *offset as usize]),
-            Expr::ListLen(base) => self.b.use_var(self.locals[*base as usize + 1]),
-            Expr::IndexList(base, index, line) => {
+            Expr::ListLen(base) => self.b.use_var(self.locals[*base as usize + 2]),
+            Expr::IndexList(base, elem, index, line) => {
                 let index = self.scalar(index);
-                let address = self.list_address(*base, index, *line);
+                let address = self.list_address(*base, *elem, index, *line);
                 self.b
                     .ins()
-                    .load(types::F64, MemFlagsData::trusted(), address, 0)
+                    .load(size(*elem).0, MemFlagsData::trusted(), address, 0)
             }
             Expr::Neg(inner) => {
                 let inner = self.scalar(inner);
@@ -765,7 +857,7 @@ impl Lowering<'_, '_> {
                 };
                 self.b.ins().icmp(cc, left, right)
             }
-            Expr::Compare(_, Kind::Struct(_) | Kind::List, _, _) => {
+            Expr::Compare(_, Kind::Struct(_) | Kind::List(_), _, _) => {
                 unreachable!("struct and list comparison is not lowered")
             }
             Expr::And(left, right) | Expr::Or(left, right) => {
@@ -858,8 +950,7 @@ mod tests {
             root,
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
-            true,
-            true,
+            crate::kernel::Builtins::ALL,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -881,8 +972,7 @@ mod tests {
             root,
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
-            true,
-            true,
+            crate::kernel::Builtins::ALL,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -945,8 +1035,7 @@ mod tests {
             root,
             &|name| sources.iter().find(|s| s.name == name).cloned(),
             &structs,
-            true,
-            true,
+            crate::kernel::Builtins::ALL,
         )
         .unwrap();
         let compiled = compile(&kernels).unwrap();
@@ -1117,20 +1206,80 @@ mod tests {
     }
 
     #[test]
-    fn list_kernels_reject_everything_but_indexing_assignment_and_length() {
-        let program = "fn created(n: number) -> number {\n    let xs = [n, n + 1]\n    return xs[0]\n}\nfn appended(n: number) -> number {\n    let xs = [n]\n    push(xs, n + 1)\n    return xs[0]\n}\nfn strings(xs: list<string>) -> number {\n    return len(xs)\n}\nfn returned(n: number) -> list<number> {\n    return [n]\n}\nfn looped(xs: list<number>) -> number {\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    return total\n}\nfn written(xs: list<number>) -> number {\n    xs[0] = \"a\"\n    return len(xs)\n}";
+    fn list_kernels_reject_what_they_cannot_keep_in_step() {
+        let program = "fn created(n: number) -> number {\n    let xs = [n, n + 1]\n    return xs[0]\n}\nfn strings(xs: list<string>) -> number {\n    return len(xs)\n}\nfn returned(n: number) -> list<number> {\n    return [n]\n}\nfn written(xs: list<number>) -> number {\n    xs[0] = \"a\"\n    return len(xs)\n}\nfn copied(xs: list<number>) -> number {\n    let ys = xs\n    push(ys, 1)\n    return len(xs)\n}\nfn inner(xs: list<number>) -> number {\n    push(xs, 1)\n    return len(xs)\n}\nfn outer(xs: list<number>) -> number {\n    return inner(xs) + len(xs)\n}\nfn again(xs: list<number>, n: number) -> number {\n    if n == 0 {\n        return len(xs)\n    }\n    push(xs, n)\n    return again(xs, n - 1)\n}\nfn mixed(xs: list<number>) -> number {\n    push(xs, true)\n    return len(xs)\n}\nfn looped(xs: list<number>) -> number {\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    return total\n}";
         let block = Parser::new(lex(program).unwrap()).parse_program().unwrap();
         let structs = crate::kernel::struct_layouts(&block);
         let sources = sources(program);
         let find = |name: &str| sources.iter().find(|s| s.name == name).cloned();
         for root in [
-            "created", "appended", "strings", "returned", "looped", "written",
+            "created", "strings", "returned", "written", "copied", "outer", "again", "mixed",
         ] {
             assert!(
-                group(root, &find, &structs, true, true).is_err(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_err(),
                 "{root} must be rejected"
             );
         }
+        for root in ["inner", "looped"] {
+            assert!(
+                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_ok(),
+                "{root} must compile"
+            );
+        }
+        let no_push = crate::kernel::Builtins {
+            push: false,
+            ..crate::kernel::Builtins::ALL
+        };
+        assert!(group("inner", &find, &structs, no_push).is_err());
+    }
+
+    #[test]
+    fn lists_of_bools_pushes_and_walks_match_the_interpreter() {
+        let program = "fn count(flags: list<bool>) -> number {\n    let n = 0\n    for flag in flags {\n        if flag {\n            n = n + 1\n        }\n    }\n    return n\n}\nfn grow(xs: list<number>, n: number) -> number {\n    for i in range(n) {\n        push(xs, i * 2)\n    }\n    let total = 0\n    for x in xs {\n        total = total + x\n    }\n    return total + len(xs)\n}\nfn mark(flags: list<bool>, n: number) -> number {\n    for i in range(n) {\n        push(flags, i % 3 == 0)\n    }\n    flags[0] = !flags[0]\n    return count(flags) * 100 + len(flags)\n}";
+        let bools = |values: &[bool]| Value::list(values.iter().map(|b| Value::Bool(*b)).collect());
+        let shown = |values: &[bool]| {
+            values
+                .iter()
+                .map(|b| b.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        for flags in [vec![true, false, true], vec![false], vec![]] {
+            let call = format!("count([{}])", shown(&flags));
+            let got = native_value(program, "count", vec![bools(&flags)]);
+            if flags.is_empty() {
+                assert_eq!(got, Some(0.0), "{call}");
+                continue;
+            }
+            assert_eq!(got, Some(interpreted(program, &call)), "{call}");
+            let call = format!("mark([{}], 7)", shown(&flags));
+            let got = native_value(program, "mark", vec![bools(&flags), Value::Number(7.0)]);
+            assert_eq!(got, Some(interpreted(program, &call)), "{call}");
+        }
+        for (start, n) in [(vec![], 5.0), (vec![1.0, 2.0], 0.0), (vec![3.0], 100.0)] {
+            let list = Value::list(start.iter().map(|n| Value::Number(*n)).collect());
+            let shown = start
+                .iter()
+                .map(|n| n.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let call = format!("grow([{shown}], {n})");
+            let got = native_value(program, "grow", vec![list.clone(), Value::Number(n)]);
+            assert_eq!(got, Some(interpreted(program, &call)), "{call}");
+            let Value::List(items) = list else {
+                unreachable!()
+            };
+            assert_eq!(items.borrow().len(), start.len() + n as usize, "{call}");
+        }
+        let empty = Value::list(Vec::new());
+        assert_eq!(
+            native_value(program, "mark", vec![empty.clone(), Value::Number(4.0)]),
+            Some(interpreted(program, "mark([], 4)"))
+        );
+        let Value::List(items) = empty else {
+            unreachable!()
+        };
+        assert!(matches!(&*items.borrow(), crate::value::List::Bools(flags) if flags.len() == 4));
     }
 
     #[test]
@@ -1174,13 +1323,13 @@ mod tests {
             "wrong_struct",
         ] {
             assert!(
-                group(root, &find, &structs, true, true).is_err(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_err(),
                 "{root} must be rejected"
             );
         }
         for root in ["take", "escape"] {
             assert!(
-                group(root, &find, &structs, true, true).is_ok(),
+                group(root, &find, &structs, crate::kernel::Builtins::ALL).is_ok(),
                 "{root} must compile"
             );
         }
