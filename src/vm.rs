@@ -853,7 +853,7 @@ impl Vm {
                             match *capture {
                                 Capture::Local(slot) => {
                                     if let Value::Cell(cell) = &self.stack[base + slot as usize] {
-                                        captures.push(Rc::clone(cell))
+                                        captures.push(Rc::clone(cell));
                                     } else {
                                         fail!("internal error: captured variable is not a cell")
                                     }
@@ -946,7 +946,7 @@ impl Vm {
                                 if let Some(at) =
                                     proto.caches[ip - 1].position(&instance.def.fields, name)
                                 {
-                                    instance.set(at, value)
+                                    instance.set(at, value);
                                 } else {
                                     fail!(format!("{} has no field '{name}'", instance.def.name))
                                 }
@@ -1371,7 +1371,7 @@ impl Vm {
                         };
                         let found = module.borrow().get(name);
                         if let Some(value) = found {
-                            self.stack.push(value)
+                            self.stack.push(value);
                         } else {
                             fail!(format!("{path} has no '{name}'"))
                         }

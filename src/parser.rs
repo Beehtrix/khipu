@@ -1287,7 +1287,7 @@ fn arms_with_ensures(arms: Vec<Arm>, ensures: &[(Expr, String)]) -> Vec<Arm> {
         .map(|arm| Arm {
             body: match arm.body {
                 ArmBody::Block(block) => ArmBody::Block(with_ensures(block, ensures)),
-                other => other,
+                ArmBody::Expr(expr) => ArmBody::Expr(expr),
             },
             ..arm
         })

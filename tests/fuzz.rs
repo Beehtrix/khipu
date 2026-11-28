@@ -167,7 +167,7 @@ fn mutated_programs_never_crash() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "a long fuzz run is started by hand"]
 fn mutated_programs_never_crash_long() {
     let iterations = std::env::var("KHIPU_FUZZ")
         .ok()

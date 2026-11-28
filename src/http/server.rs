@@ -262,10 +262,9 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
                 record(found),
                 Value::str(&String::from_utf8_lossy(&body)),
             ]));
-        } else {
-            let mut stream = stream;
-            let _ = stream.write_all(BAD_REQUEST);
         }
+        let mut stream = stream;
+        let _ = stream.write_all(BAD_REQUEST);
     };
     LISTENERS
         .lock()

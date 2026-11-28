@@ -281,7 +281,7 @@ fn unpack_proto(packed: &Arc<PortableProto>) -> Rc<Proto> {
         builtin: packed.builtin,
         source: None,
         top_level: false,
-        tier: Default::default(),
+        tier: std::cell::Cell::default(),
         loops: Vec::new(),
         caches: Vec::new(),
         kernel_struct_layouts: Vec::new(),
@@ -752,7 +752,7 @@ fn push(channel: &Channel, packed: Graph) -> Result<(), ()> {
         loop {
             match state.waiters.pop_front() {
                 Some(waiter) if waiter.armed.swap(false, Ordering::AcqRel) => break Some(waiter),
-                Some(_) => continue,
+                Some(_) => {}
                 None => break None,
             }
         }
