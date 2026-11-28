@@ -1125,13 +1125,11 @@ impl Lowering<'_> {
                 let Ast::Variable(var_name) = target else {
                     return unsupported("setting a field of something that is not a struct");
                 };
-                let base = match self.resolve_var(var_name) {
-                    Some(Var::Struct(base)) => base,
-                    _ => return unsupported("setting a field of something that is not a struct"),
+                let Some(Var::Struct(base)) = self.resolve_var(var_name) else {
+                    return unsupported("setting a field of something that is not a struct");
                 };
-                let offset = match self.struct_field_offset(base, field_name) {
-                    Some(offset) => offset,
-                    None => return unsupported("unknown struct field"),
+                let Some(offset) = self.struct_field_offset(base, field_name) else {
+                    return unsupported("unknown struct field");
                 };
                 let def = self
                     .kernel_structs
@@ -1298,13 +1296,11 @@ impl Lowering<'_> {
                 let Ast::Variable(var_name) = inner.as_ref() else {
                     return unsupported("a record or struct");
                 };
-                let base = match self.resolve_var(var_name) {
-                    Some(Var::Struct(base)) => base,
-                    _ => return unsupported("reading a field of something that is not a struct"),
+                let Some(Var::Struct(base)) = self.resolve_var(var_name) else {
+                    return unsupported("reading a field of something that is not a struct");
                 };
-                let offset = match self.struct_field_offset(base, name) {
-                    Some(offset) => offset,
-                    None => return unsupported("unknown struct field"),
+                let Some(offset) = self.struct_field_offset(base, name) else {
+                    return unsupported("unknown struct field");
                 };
                 let layout = self
                     .kernel_structs

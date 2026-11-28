@@ -118,9 +118,8 @@ fn mutate(rng: &mut Rng, seeds: &[String]) -> String {
 }
 
 fn exercise(source: &str) {
-    let tokens = match lex(source) {
-        Ok(tokens) => tokens,
-        Err(_) => return,
+    let Ok(tokens) = lex(source) else {
+        return;
     };
     let Ok(program) = Parser::new(tokens).parse_program() else {
         return;
