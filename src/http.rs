@@ -200,6 +200,9 @@ pub use server::{
     websocket_request,
 };
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;
+
 #[cfg(not(target_arch = "wasm32"))]
 mod server {
     use std::collections::HashMap;
