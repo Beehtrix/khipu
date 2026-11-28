@@ -1085,3 +1085,6 @@ pub fn program_dir() -> PathBuf {
         .and_then(|(path, _)| std::path::Path::new(path).parent().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."))
 }
+
+#[cfg(test)]
+mod tests;
