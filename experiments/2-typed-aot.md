@@ -187,6 +187,8 @@ Against Node, sustained: faster on 14 of 18 (was 7), the four left being `matrix
 
 Slices 0 to 3 and the struct fix, with these tests: `jit::tests::lists_of_bools_pushes_and_walks_match_the_interpreter` and `list_kernels_reject_what_they_cannot_keep_in_step`; in `interpreter::tests`, `a_top_level_loop_calls_the_current_definition_of_a_function`, `a_kernel_that_fails_after_a_push_raises_without_pushing_twice`, `native_loops_grow_and_walk_lists_like_the_interpreter`, `native_code_reads_and_writes_number_and_bool_globals`, `records_in_native_code_keep_their_fields_and_their_errors` and `native_code_shares_a_struct_the_way_the_interpreter_does`; `tests/wasm_kernels.rs` checks that list, global and `none` kernels are refused by the WebAssembly backend; and `tests/native_memory.rs` crosses into native code half a million times with records returned, lists passed and pushed onto, and loops entered over lists, and checks resident memory stays within 8 MB (it reads 211 MB against 30 MB when one reference per returned record is leaked on purpose). One new `unsafe` block, in `jit.rs`, growing a borrowed vector through its handle; CONTRIBUTING.md now counts five.
 
+Review of the branch found two holes, both closed with a test before the merge: a compiled function called from another module read and wrote the caller's globals by its own slot numbers (`native_code_uses_the_globals_of_the_module_that_defined_the_function`), and a function in the group could call back to the root with a list the root then grew, leaving the caller's data pointer stale (`pushes` in `list_kernels_reject_what_they_cannot_keep_in_step`).
+
 ## What was rejected, and why
 
 - Strings as kernel values: allocation-bound, measured above.
