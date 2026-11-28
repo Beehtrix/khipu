@@ -30,21 +30,25 @@ fn parse(source: &str) -> Result<Block, Error> {
     Parser::new(lex(source)?).parse_program()
 }
 
+// SAFETY: `input_ptr` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn input_ptr() -> *const u8 {
     INPUT.with(|input| input.borrow().as_ptr())
 }
 
+// SAFETY: `input_capacity` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn input_capacity() -> usize {
     CAPACITY
 }
 
+// SAFETY: `result_ptr` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn result_ptr() -> *const u8 {
     RESULT.with(|result| result.borrow().as_ptr())
 }
 
+// SAFETY: `run` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn run(len: usize) -> usize {
     let source = source(len);
@@ -58,6 +62,7 @@ pub extern "C" fn run(len: usize) -> usize {
     finish(text)
 }
 
+// SAFETY: `check` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn check(len: usize) -> usize {
     let source = source(len);
@@ -73,6 +78,7 @@ pub extern "C" fn check(len: usize) -> usize {
     ))
 }
 
+// SAFETY: `kernel` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn kernel(len: usize, index: u32, arity: u32) {
     let name = source(len);
@@ -81,6 +87,7 @@ pub extern "C" fn kernel(len: usize, index: u32, arity: u32) {
     });
 }
 
+// SAFETY: `tidy` is unique in this module and is the name the page looks up.
 #[unsafe(no_mangle)]
 pub extern "C" fn tidy(len: usize) -> usize {
     let source = source(len);
