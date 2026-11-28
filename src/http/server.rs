@@ -625,8 +625,7 @@ impl Hub {
             let tcp = match listener.accept() {
                 Ok((tcp, _)) => tcp,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return,
-                Err(error) => {
-                    eprintln!("could not accept a connection: {error}");
+                Err(_) => {
                     std::thread::sleep(Duration::from_millis(1));
                     return;
                 }
@@ -639,10 +638,7 @@ impl Hub {
             let stream: Box<dyn Stream> = match tls {
                 Some(config) => match rustls::ServerConnection::new(Arc::clone(config)) {
                     Ok(conn) => Box::new(rustls::StreamOwned::new(conn, tcp)),
-                    Err(error) => {
-                        eprintln!("a TLS handshake failed: {error}");
-                        continue;
-                    }
+                    Err(_) => continue,
                 },
                 None => Box::new(tcp),
             };
