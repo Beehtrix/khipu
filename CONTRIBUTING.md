@@ -31,6 +31,26 @@ KHIPU_FUZZ=100000 cargo test --release --test fuzz -- --ignored
 
 Every user-facing error message has a test that checks its wording and the line it points at. `unsafe` appears in five places, each with a comment saying why it holds: turning the pointer to a function the JIT just compiled into a callable with the signature we declared (`src/jit.rs`), growing a list a compiled function holds borrowed through the handle it was given (`src/jit.rs`), calling compiled code (`src/native.rs`), in the browser build only, calling the two functions the page provides (`src/native.rs`), and the system calls of the HTTP server's event loop, `kqueue` or `epoll` and `poll` (`src/poll.rs`). The `#[unsafe(no_mangle)]` attributes in `src/wasm.rs` name the exports the browser calls. The JIT and WebAssembly tests compare every compiled function with the interpreter, and the playground build exercises the exports.
 
+## Dependencies
+
+Each crate in `Cargo.toml` and why a few lines of our own would not do:
+
+| Crate | Used for |
+|---|---|
+| `serde_json` | JSON parsing and serialising for `Http` and `Json` |
+| `rustls` | TLS for the HTTP server and client |
+| `ring` | Crypto primitives rustls depends on |
+| `signal-hook` | Graceful shutdown on SIGINT/SIGTERM |
+| `cranelift-codegen` | Native code generation |
+| `cranelift-frontend` | Cranelift IR builder |
+| `cranelift-jit` | JIT memory management |
+| `cranelift-module` | Cranelift module handling |
+| `cranelift-native` | Host target detection for Cranelift |
+| `ureq` | HTTP client (`Http.get`/`post`); stays because it handles HTTP/1.1, TLS, redirects and streaming that would be hundreds of lines to reimplement |
+| `libc` | Raw system calls in the event loop and process handling |
+| `flate2` | gzip/deflate for HTTP compression |
+| `webpki-roots` | Trusted root certificates for the HTTP client |
+
 ## Code
 
 - The code explains itself. Comments are for `unsafe` blocks and for the rare place where the reason cannot be seen from the code.

@@ -29,6 +29,10 @@ jobs:
       - run: cargo clippy --quiet --all-targets -- -D warnings
       - run: cargo test --quiet
       - run: cargo build --quiet --release
+      - name: cargo audit
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit
       - run: find examples benchmarks -name '*.kp' -exec ./target/release/khipu fmt --check {} +
       - run: ./target/release/khipu test examples/testing.kp
       - run: python3 scripts/check-docs.py
