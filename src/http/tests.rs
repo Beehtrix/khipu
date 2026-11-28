@@ -34,6 +34,16 @@ fn failed_http_calls_name_what_failed() {
         super::websocket_connect(&[Value::str("ws://localhost:bad/")]).unwrap_err(),
         "'bad' in ws://localhost:bad/ is not a port"
     );
+    assert_eq!(
+        super::respond(&[
+            Value::Number(9_999_999.0),
+            Value::Number(200.0),
+            Value::str("x"),
+            Value::record(Vec::new()),
+        ])
+        .unwrap_err(),
+        "this request was already answered"
+    );
 }
 
 #[test]

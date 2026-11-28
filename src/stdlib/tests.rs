@@ -2,6 +2,14 @@ use crate::testing::{boolean, error, number, string};
 use crate::value::Value;
 
 #[test]
+fn write_bytes_names_the_wrong_value_exactly() {
+    assert_eq!(
+        super::write_bytes(&[Value::str("x"), Value::str("text")]).unwrap_err(),
+        "File.write_bytes needs bytes, got string"
+    );
+}
+
+#[test]
 fn unknown_math_functions_are_named_exactly() {
     assert_eq!(
         super::math(&[Value::str("nope"), Value::Number(1.0)]).unwrap_err(),

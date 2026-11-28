@@ -699,6 +699,11 @@ mod tests {
         assert!(
             fails(&["install"]).starts_with(&format!("{} is not valid JSON: ", shown.display()))
         );
+        fs::write(&manifest, "{\"dependencies\": []}").unwrap();
+        assert_eq!(
+            fails(&["add", "x", "path:."]),
+            "dependencies in khipu.json should be an object"
+        );
 
         fs::write(
             &manifest,
