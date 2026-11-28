@@ -71,7 +71,7 @@ Each crate in `Cargo.toml` and why a few lines of our own would not do:
 | `src/compiler.rs` | Turns the tree into bytecode, resolving every variable to a slot |
 | `src/task.rs` | Tasks, channels and `select`: a scheduler with one worker per core |
 | `src/stdlib.rs`, `src/prelude.kp` | The standard library: fast built-ins in Rust, the rest in Khipu |
-| `src/http.rs` | HTTP requests (with TLS), the small web server, and JSON |
+| `src/http.rs`, `src/http/` | HTTP native functions and JSON in the parent, request parsing (`request.rs`), the event loop (`server.rs`), the client (`client.rs`), WebSocket framing (`websocket.rs`), response writing (`response.rs`) and TLS (`tls.rs`); each concern keeps its own tests |
 | `src/package.rs` | The package manager: `khipu.json`, `khipu.lock` and git sources |
 | `src/web.rs`, `build.rs` | `khipu web`: one self-contained HTML page per program |
 | `src/vm.rs` | Runs the bytecode: one tight loop, calls without native recursion |
@@ -80,7 +80,7 @@ Each crate in `Cargo.toml` and why a few lines of our own would not do:
 | `src/wasmgen.rs` | Compiles the same IR to WebAssembly instructions for `khipu web` pages |
 | `src/value.rs` | Runtime values, operators and built-in functions; records are a shape plus values, and field reads cache the shape they saw last |
 | `src/gc.rs` | The cycle collector: reference counting frees most values, this frees the cycles |
-| `src/interpreter.rs` | Ties it together, plus the language test suite |
+| `src/interpreter/` | Ties it together in `mod.rs`; the tests live beside the parser, checker, VM, tasks, native tier, HTTP, standard library and interpreter itself, with shared helpers in `src/testing.rs` |
 | `src/lib.rs` | The library the `khipu` command and the playground share |
 | `src/wasm.rs` | Browser entry points: run, check and format |
 | `src/main.rs` | The `khipu` command: run a file, `fmt`, `test`, `lsp`, or open the prompt |
