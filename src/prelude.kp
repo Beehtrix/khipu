@@ -404,141 +404,207 @@ fn list#sort_by<T>(self: list<T>, key: fn(T) -> any) -> list<T>
 }
 
 struct Math {
-    fn pi() -> number {
+    fn pi() -> number
+        example Math.pi() > 3 && Math.pi() < 4
+    {
         return 3.141592653589793
     }
 
-    fn e() -> number {
+    fn e() -> number
+        example Math.e() > 2 && Math.e() < 3
+    {
         return 2.718281828459045
     }
 
-    fn sqrt(x: number) -> number {
+    fn sqrt(x: number) -> number
+        example Math.sqrt(9) == 3
+    {
         return math#("sqrt", x)
     }
 
-    fn pow(x: number, exponent: number) -> number {
+    fn pow(x: number, exponent: number) -> number
+        example Math.pow(2, 3) == 8
+    {
         return math2#("pow", x, exponent)
     }
 
-    fn abs(x: number) -> number {
+    fn abs(x: number) -> number
+        example Math.abs(-2) == 2
+    {
         return math#("abs", x)
     }
 
-    fn floor(x: number) -> number {
+    fn floor(x: number) -> number
+        example Math.floor(2.9) == 2
+    {
         return math#("floor", x)
     }
 
-    fn ceil(x: number) -> number {
+    fn ceil(x: number) -> number
+        example Math.ceil(2.1) == 3
+    {
         return math#("ceil", x)
     }
 
-    fn round(x: number) -> number {
+    fn round(x: number) -> number
+        example Math.round(2.5) == 3
+    {
         return math#("round", x)
     }
 
-    fn min(a: number, b: number) -> number {
+    fn min(a: number, b: number) -> number
+        example Math.min(3, 2) == 2
+    {
         return a.min(b)
     }
 
-    fn max(a: number, b: number) -> number {
+    fn max(a: number, b: number) -> number
+        example Math.max(3, 2) == 3
+    {
         return a.max(b)
     }
 
-    fn sin(x: number) -> number {
+    fn sin(x: number) -> number
+        example Math.abs(Math.sin(0)) < 0.0001
+    {
         return math#("sin", x)
     }
 
-    fn cos(x: number) -> number {
+    fn cos(x: number) -> number
+        example Math.cos(0) == 1
+    {
         return math#("cos", x)
     }
 
-    fn tan(x: number) -> number {
+    fn tan(x: number) -> number
+        example Math.abs(Math.tan(0)) < 0.0001
+    {
         return math#("tan", x)
     }
 
-    fn atan2(y: number, x: number) -> number {
+    fn atan2(y: number, x: number) -> number
+        example Math.abs(Math.atan2(0, 1)) < 0.0001
+    {
         return math2#("atan2", y, x)
     }
 
-    fn log(x: number) -> number {
+    fn log(x: number) -> number
+        example Math.abs(Math.log(1)) < 0.0001
+    {
         return math#("log", x)
     }
 
-    fn exp(x: number) -> number {
+    fn exp(x: number) -> number
+        example Math.exp(0) == 1
+    {
         return math#("exp", x)
     }
 
-    fn random() -> number {
+    fn random() -> number
+        example Math.random() >= 0 && Math.random() < 1
+    {
         return random#()
     }
 
-    fn random_int(low: number, high: number) -> number {
+    fn random_int(low: number, high: number) -> number
+        example Math.random_int(2, 2) == 2
+    {
         return (random#() * (high - low + 1)).floor() + low
     }
 }
 
 struct File {
-    fn read(path: string) -> string {
+    fn read(path: string) -> string
+        example File.read("src/prelude.kp").len() > 0
+    {
         return read_file#(path)
     }
 
-    fn lines(path: string) -> list<string> {
+    fn lines(path: string) -> list<string>
+        example File.lines("src/prelude.kp").len() > 0
+    {
         return lines#(read_file#(path))
     }
 
-    fn write(path: string, text: string) {
+    fn write(path: string, text: string)
+        example File.write != none
+    {
         write_file#(path, text)
     }
 
-    fn read_bytes(path: string) -> bytes {
+    fn read_bytes(path: string) -> bytes
+        example File.read_bytes("src/prelude.kp").len() > 0
+    {
         return read_bytes#(path)
     }
 
-    fn write_bytes(path: string, data: bytes) {
+    fn write_bytes(path: string, data: bytes)
+        example File.write_bytes != none
+    {
         write_bytes#(path, data)
     }
 
-    fn append(path: string, text: string) {
+    fn append(path: string, text: string)
+        example File.append != none
+    {
         append_file#(path, text)
     }
 
-    fn exists(path: string) -> bool {
+    fn exists(path: string) -> bool
+        example File.exists(".") == true
+    {
         return file_exists#(path)
     }
 
-    fn delete(path: string) {
+    fn delete(path: string)
+        example File.delete != none
+    {
         delete_file#(path)
     }
 
-    fn list(folder: string) -> list<string> {
+    fn list(folder: string) -> list<string>
+        example File.list(".").len() > 0
+    {
         return list_dir#(folder)
     }
 }
 
 struct Process {
-    fn args() -> list<string> {
+    fn args() -> list<string>
+        example Process.args().len() >= 0
+    {
         return args#()
     }
 
-    fn env(name: string) -> string? {
+    fn env(name: string) -> string?
+        example Process.env("KHIPU_NO_SUCH_VARIABLE") == none
+    {
         return env#(name)
     }
 
-    fn exit(code: number) {
+    fn exit(code: number)
+        example Process.exit != none
+    {
         exit#(code)
     }
 }
 
-fn input(prompt: string) -> string? {
+fn input(prompt: string) -> string?
+    example input != none
+{
     return input#(prompt)
 }
 
 struct Json {
-    fn parse(text: string) -> any {
+    fn parse(text: string) -> any
+        example Json.parse("{\"a\": 1}").a == 1
+    {
         return json_parse#(text)
     }
 
-    fn stringify(value: any) -> string {
+    fn stringify(value: any) -> string
+        example Json.stringify([1, 2]) == "[1,2]"
+    {
         return json_stringify#(value)
     }
 }
