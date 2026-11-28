@@ -244,7 +244,7 @@ pub fn accept(args: &[Value]) -> Result<Value, String> {
     let result = loop {
         let stream = match listener.accept() {
             Ok((stream, _)) => stream,
-            Err(_) => break Err("the server is not listening".to_string()),
+            Err(error) => break Err(format!("the server stopped: {error}")),
         };
         if let Some((method, target, found, body)) = read_request(&stream) {
             let (path, query) = super::request::split_target(&target);
@@ -625,7 +625,8 @@ impl Hub {
             let tcp = match listener.accept() {
                 Ok((tcp, _)) => tcp,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return,
-                Err(_) => {
+                Err(error) => {
+                    eprintln!("could not accept a connection: {error}");
                     std::thread::sleep(Duration::from_millis(1));
                     return;
                 }
@@ -638,7 +639,10 @@ impl Hub {
             let stream: Box<dyn Stream> = match tls {
                 Some(config) => match rustls::ServerConnection::new(Arc::clone(config)) {
                     Ok(conn) => Box::new(rustls::StreamOwned::new(conn, tcp)),
-                    Err(_) => continue,
+                    Err(error) => {
+                        eprintln!("TLS handshake setup failed: {error}");
+                        continue;
+                    }
                 },
                 None => Box::new(tcp),
             };
