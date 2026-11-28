@@ -76,7 +76,7 @@ Each crate in `Cargo.toml` and why a few lines of our own would not do:
 - Add a test for every new user-facing error message, checking its wording and the line it points at.
 - An error starts with a lowercase word and ends without a period.
 - It names the value that was wrong and the line it happened on.
-- A mismatch reads `expected X, got Y`; a reason that is not a mismatch names what is missing in the same voice.
+- A mismatch reads `expected X, got Y` when it is about the source, as the parser's are, and `'name' should be X, got Y` when it is about a value with a name, as the checker's are; a reason that is not a mismatch names what is missing in the same voice.
 - Every snippet in the README, `docs/` and `book/` is run by `scripts/check-docs.py`, so an example that stops working fails the commit. Write examples as complete programs.
 - Benchmarks are rerun with `python3 scripts/bench.py`, which rewrites the tables in the README and docs/benchmarks.md. Do not edit those tables by hand.
 
