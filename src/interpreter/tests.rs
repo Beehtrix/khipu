@@ -145,6 +145,13 @@ fn reports_every_error_with_its_line() {
             2,
             "match can only be used as a statement, or right after let, = or return",
         ),
+        ("let x = (1 + 2", 1, "expected ')', got end of input"),
+        (
+            "fn f(a: number) { return a",
+            1,
+            "expected '}', got end of input",
+        ),
+        ("let x = [1, 2", 1, "expected ']', got end of input"),
         ("let x = 1.2.3", 1, "'1.2.3' is not a valid number"),
         ("let x = 1 @ 2", 1, "unexpected character '@'"),
         ("let s = \"\\q\"", 1, "unknown escape '\\q'"),

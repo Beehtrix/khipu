@@ -66,8 +66,8 @@ fn display(file: &std::path::Path) -> String {
 }
 
 fn quoted(message: &str) -> Option<&str> {
-    let after = match message.find("found '") {
-        Some(at) => &message[at + 7..],
+    let after = match message.find("got '") {
+        Some(at) => &message[at + 5..],
         None => &message[message.find('\'')? + 1..],
     };
     Some(&after[..after.find('\'')?]).filter(|word| !word.is_empty())
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn prefers_what_was_found() {
-        let (start, width) = underline("let x = (1 + 2", "expected ')', found 'x'");
+        let (start, width) = underline("let x = (1 + 2", "expected ')', got 'x'");
         assert_eq!((start, width), (4, 1));
     }
 
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn points_past_a_line_that_stops_early() {
         assert_eq!(
-            underline("let x = (1", "expected ')', found the end of the line"),
+            underline("let x = (1", "expected ')', got the end of the line"),
             (10, 1)
         );
     }

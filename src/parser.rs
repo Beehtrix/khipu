@@ -226,7 +226,7 @@ impl Parser {
             match (self.peek(), &closing) {
                 (None, None) => break,
                 (None, Some(token)) => {
-                    return Err(self.error(format!("expected {token}, found end of input")));
+                    return Err(self.error(format!("expected {token}, got end of input")));
                 }
                 (Some(next), Some(token)) if next == token => {
                     self.pos += 1;
@@ -345,7 +345,7 @@ impl Parser {
                             Some(Token::RightBrace) => break,
                             Some(token) => {
                                 return Err(
-                                    self.error(format!("expected ',' or '}}', found {token}"))
+                                    self.error(format!("expected ',' or '}}', got {token}"))
                                 );
                             }
                             None => {
@@ -361,7 +361,7 @@ impl Parser {
                 match self.advance() {
                     Some(Token::Str(path)) => Ok(Stmt::Import(path, binding)),
                     Some(token) => Err(self.error(format!(
-                        "expected a file path like \"math.kp\", found {token}"
+                        "expected a file path like \"math.kp\", got {token}"
                     ))),
                     None => Err(self.error("expected a file path like \"math.kp\"".to_string())),
                 }
@@ -423,7 +423,7 @@ impl Parser {
                 Some(Token::Ident(word)) if word == "receive" => {}
                 Some(token) => {
                     return Err(self.error(format!(
-                        "each select arm starts with receive(channel), found {token}"
+                        "expected receive(channel) at the start of a select arm, got {token}"
                     )));
                 }
                 None => return Err(self.error("select is never closed".to_string())),
@@ -682,9 +682,9 @@ impl Parser {
                 Some(Token::Comma) => {}
                 Some(token) if token == closing => return Ok(items),
                 Some(token) => {
-                    return Err(self.error(format!("expected ',' or {closing}, found {token}")));
+                    return Err(self.error(format!("expected ',' or {closing}, got {token}")));
                 }
-                None => return Err(self.error(format!("expected {closing}, found end of input"))),
+                None => return Err(self.error(format!("expected {closing}, got end of input"))),
             }
         }
     }
@@ -699,7 +699,7 @@ impl Parser {
                     Some(Token::Comma) => {}
                     Some(Token::Greater) => break,
                     Some(token) => {
-                        return Err(self.error(format!("expected ',' or '>', found {token}")));
+                        return Err(self.error(format!("expected ',' or '>', got {token}")));
                     }
                     None => return Err(self.error("type parameters are never closed".to_string())),
                 }
@@ -860,7 +860,7 @@ impl Parser {
                 }
                 Some(token) => {
                     let token = token.clone();
-                    return Err(self.error(format!("expected a field or a method, found {token}")));
+                    return Err(self.error(format!("expected a field or a method, got {token}")));
                 }
                 None => return Err(self.error(format!("struct {name} is never closed"))),
             }
@@ -899,7 +899,7 @@ impl Parser {
                         Some(Token::Comma) => {}
                         Some(Token::RightParen) => break,
                         Some(token) => {
-                            return Err(self.error(format!("expected ',' or ')', found {token}")));
+                            return Err(self.error(format!("expected ',' or ')', got {token}")));
                         }
                         None => return Err(self.error(format!("enum {name} is never closed"))),
                     }
@@ -981,8 +981,8 @@ impl Parser {
                     Ok(Pattern::Bind(name))
                 }
             }
-            Some(token) => Err(self.error(format!("expected a pattern, found {token}"))),
-            None => Err(self.error("expected a pattern, found end of input".to_string())),
+            Some(token) => Err(self.error(format!("expected a pattern, got {token}"))),
+            None => Err(self.error("expected a pattern, got end of input".to_string())),
         }
     }
 
@@ -998,7 +998,7 @@ impl Parser {
                 Some(Token::Comma) => {}
                 Some(Token::RightParen) => return Ok(bindings),
                 Some(token) => {
-                    return Err(self.error(format!("expected ',' or ')', found {token}")));
+                    return Err(self.error(format!("expected ',' or ')', got {token}")));
                 }
                 None => return Err(self.error("pattern is never closed".to_string())),
             }
@@ -1049,8 +1049,8 @@ impl Parser {
                 };
                 Type::Function(params, Box::new(returns))
             }
-            Some(token) => return Err(self.error(format!("expected a type, found {token}"))),
-            None => return Err(self.error("expected a type, found end of input".to_string())),
+            Some(token) => return Err(self.error(format!("expected a type, got {token}"))),
+            None => return Err(self.error("expected a type, got end of input".to_string())),
         };
         if self.peek() == Some(&Token::Question) {
             self.pos += 1;
@@ -1125,16 +1125,16 @@ impl Parser {
     fn identifier(&mut self) -> Result<String, Error> {
         match self.advance() {
             Some(Token::Ident(name)) => Ok(name),
-            Some(token) => Err(self.error(format!("expected a name, found {token}"))),
-            None => Err(self.error("expected a name, found end of input".to_string())),
+            Some(token) => Err(self.error(format!("expected a name, got {token}"))),
+            None => Err(self.error("expected a name, got end of input".to_string())),
         }
     }
 
     fn expect(&mut self, expected: Token) -> Result<(), Error> {
         match self.advance() {
             Some(token) if token == expected => Ok(()),
-            Some(token) => Err(self.error(format!("expected {expected}, found {token}"))),
-            None => Err(self.error(format!("expected {expected}, found end of input"))),
+            Some(token) => Err(self.error(format!("expected {expected}, got {token}"))),
+            None => Err(self.error(format!("expected {expected}, got end of input"))),
         }
     }
 
@@ -1153,7 +1153,7 @@ impl Parser {
             let key = match self.advance() {
                 Some(Token::Ident(name) | Token::Str(name)) => name,
                 Some(token) => {
-                    return Err(self.error(format!("expected a field name, found {token}")));
+                    return Err(self.error(format!("expected a field name, got {token}")));
                 }
                 None => return Err(self.error("record is never closed".to_string())),
             };
@@ -1168,7 +1168,7 @@ impl Parser {
                 Some(Token::Comma) => {}
                 Some(Token::RightBrace) => return Ok(Expr::Record(fields)),
                 Some(token) => {
-                    return Err(self.error(format!("expected ',' or '}}', found {token}")));
+                    return Err(self.error(format!("expected ',' or '}}', got {token}")));
                 }
                 None => return Err(self.error("record is never closed".to_string())),
             }
@@ -1195,7 +1195,7 @@ impl Parser {
                 Some(Token::Comma) => {}
                 Some(Token::RightBrace) => return Ok(Expr::StructLit(name, fields)),
                 Some(token) => {
-                    return Err(self.error(format!("expected ',' or '}}', found {token}")));
+                    return Err(self.error(format!("expected ',' or '}}', got {token}")));
                 }
                 None => return Err(self.error(format!("{name} {{ ... }} is never closed"))),
             }
