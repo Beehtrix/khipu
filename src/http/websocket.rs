@@ -301,7 +301,24 @@ impl Socket {
         if !self.closed.swap(true, Ordering::SeqCst)
             && let Some(payload) = farewell
         {
-            let _ = self.write(0x8, payload, patient);
+            let frame = frame_bytes(0x8, payload, self.client.then(random::<4>));
+            let wait = if patient { self.timeout } else { BUSY };
+            let deadline = Instant::now() + wait;
+            let turn = loop {
+                match self.writing.try_lock() {
+                    Ok(turn) => break Some(turn),
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                        break Some(poisoned.into_inner());
+                    }
+                    Err(std::sync::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(_) => break None,
+                }
+            };
+            if turn.is_some() {
+                let _ = send_all(&self.stream, &frame, wait);
+            }
         }
         lock(&self.stream).close();
         if let Some(channel) = self.channel.upgrade() {
@@ -993,6 +1010,24 @@ mod tests {
             (0x88, code.to_be_bytes().to_vec())
         );
         assert!(matches!(receive(&open), Value::None));
+    }
+
+    #[test]
+    fn the_farewell_waits_for_a_writer_instead_of_being_dropped() {
+        let (open, mut client) = socket(&[], MAX_BODY);
+        let socket = Arc::clone(&open.socket);
+        let writer = Arc::clone(&open.socket);
+        let busy = std::thread::spawn(move || {
+            let _turn = super::lock(&writer.writing);
+            std::thread::sleep(Duration::from_millis(30));
+        });
+        std::thread::sleep(Duration::from_millis(5));
+        socket.shut(Some(&1000u16.to_be_bytes()), false);
+        busy.join().unwrap();
+        assert_eq!(
+            server_frame(&mut client),
+            (0x88, 1000u16.to_be_bytes().to_vec())
+        );
     }
 
     fn received(value: Value) -> String {
