@@ -457,7 +457,10 @@ mod tests {
             let mut raw = b"POST / HTTP/1.1\r\nHost: h\r\n".to_vec();
             raw.extend_from_slice(head);
             raw.extend_from_slice(b"\r\nabc");
-            assert!(read_request_bytes(&raw).is_none(), "{head:?}");
+            assert!(
+                matches!(parse_request(&raw, &Limits::default()), Parsed::Bad),
+                "{head:?}"
+            );
         }
     }
 
