@@ -113,7 +113,7 @@ pub(super) fn parse_request(buf: &[u8], limits: &Limits) -> Parsed {
         let Some((name, value)) = line.split_once(':') else {
             return Parsed::Bad;
         };
-        let (name, value) = (name.trim(), value.trim());
+        let value = value.trim();
         if !valid_header_name(name) {
             return Parsed::Bad;
         }
@@ -443,6 +443,30 @@ mod tests {
             raw.extend_from_slice(b"\r\nabc");
             assert!(read_request_bytes(&raw).is_none(), "{head:?}");
         }
+    }
+
+    #[test]
+    fn whitespace_around_a_header_name_is_rejected() {
+        for head in [
+            &b"Content-Length : 3\r\n"[..],
+            b" Content-Length: 3\r\n",
+            b"\tContent-Length: 3\r\n",
+            b"X-Test: a\r\n b\r\n",
+            b"X-Test: a\r\n\tb\r\n",
+        ] {
+            let mut raw = b"POST / HTTP/1.1\r\nHost: h\r\n".to_vec();
+            raw.extend_from_slice(head);
+            raw.extend_from_slice(b"\r\nabc");
+            assert!(read_request_bytes(&raw).is_none(), "{head:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_header_value_is_trimmed() {
+        let raw = b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length:   3  \r\n\r\nabc";
+        let (_, _, headers, body) = read_request_bytes(raw).unwrap();
+        assert_eq!(body, b"abc");
+        assert!(headers.contains(&("content-length".to_string(), "3".to_string())));
     }
 
     #[test]
